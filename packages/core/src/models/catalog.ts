@@ -42,7 +42,8 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
     resolutions: ["1K", "2K", "4K"],
     pricing: { perImage: NB },
     status: "docs-checked",
-    notes: "SynthID on every output. Batch mode is half price with up to 24 h turnaround. generateContent is now 'legacy' in Google's docs (the Interactions API is the new default) but still supported.",
+    notes:
+      "SynthID on every output. Batch mode is half price with up to 24 h turnaround. generateContent is now 'legacy' in Google's docs (the Interactions API is the new default) but still supported.",
   },
   {
     key: "nano-banana-2.1@fal",
@@ -211,7 +212,12 @@ export function catalog(): ModelSpec[] {
 
 export function getModel(key: string): ModelSpec {
   const m = catalog().find((x) => x.key === key);
-  if (!m) throw new Error(`Unknown model "${key}". Known: ${catalog().map((x) => x.key).join(", ")}`);
+  if (!m)
+    throw new Error(
+      `Unknown model "${key}". Known: ${catalog()
+        .map((x) => x.key)
+        .join(", ")}`,
+    );
   return m;
 }
 

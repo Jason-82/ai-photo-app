@@ -19,7 +19,11 @@ export default async function AdminMetrics({ searchParams }: { searchParams: Pro
         <h1 className="text-2xl font-semibold">Metrics & costs</h1>
         <div className="flex gap-1 text-sm">
           {[1, 7, 30].map((d) => (
-            <Link key={d} href={`/admin?days=${d}`} className={cx("rounded-full border px-3 py-1", d === days ? "border-accent bg-accent-soft text-accent" : "border-line")}>
+            <Link
+              key={d}
+              href={`/admin?days=${d}`}
+              className={cx("rounded-full border px-3 py-1", d === days ? "border-accent bg-accent-soft text-accent" : "border-line")}
+            >
               {d}d
             </Link>
           ))}
@@ -27,13 +31,26 @@ export default async function AdminMetrics({ searchParams }: { searchParams: Pro
       </div>
       <p className="text-sm text-muted">
         Primary model <b>{env().PRIMARY_MODEL}</b>
-        {env().FALLBACK_MODEL ? ` · fallback ${env().FALLBACK_MODEL}` : ""} · face {env().FACE_DRIVER} · judge {env().LLM_DRIVER === "claude" ? env().LLM_JUDGE_MODEL : "mock"}
+        {env().FALLBACK_MODEL ? ` · fallback ${env().FALLBACK_MODEL}` : ""} · face {env().FACE_DRIVER} · judge{" "}
+        {env().LLM_DRIVER === "claude" ? env().LLM_JUDGE_MODEL : "mock"}
       </p>
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Requests" value={total} sub={m.requests.map((r) => `${r.status} ${r.n}`).join(" · ") || "none"} />
-        <Stat label="First results p50 / p90" value={`${secs(m.latency.p50)} / ${secs(m.latency.p90)}`} sub={`within 45s: ${pct(m.latency.within45)} (target 90%)`} />
-        <Stat label="Cost per request" value={usd(m.cost.per_request)} sub={`total ${usd(m.cost.total, 2)} · ${Number(m.cost.batches).toFixed(2)} batches avg`} />
-        <Stat label="Candidate pass rate" value={pct(m.candidates.passRate)} sub={`${m.candidates.passed}/${m.candidates.total} candidates`} />
+        <Stat
+          label="First results p50 / p90"
+          value={`${secs(m.latency.p50)} / ${secs(m.latency.p90)}`}
+          sub={`within 45s: ${pct(m.latency.within45)} (target 90%)`}
+        />
+        <Stat
+          label="Cost per request"
+          value={usd(m.cost.per_request)}
+          sub={`total ${usd(m.cost.total, 2)} · ${Number(m.cost.batches).toFixed(2)} batches avg`}
+        />
+        <Stat
+          label="Candidate pass rate"
+          value={pct(m.candidates.passRate)}
+          sub={`${m.candidates.passed}/${m.candidates.total} candidates`}
+        />
         <Stat label="Gate B · downloaded" value={pct(m.gateB.downloadRate)} sub="requests with ≥1 download (target ≥60%)" />
         <Stat label='Gate B · "not me"' value={pct(m.gateB.notMeRate)} sub="of results flagged (target <10%)" />
         <Stat label="Users" value={m.users.total} sub={`${m.users.active} active · ${m.users.new_users} new · ${m.users.buyers} buyers`} />
@@ -80,7 +97,13 @@ export default async function AdminMetrics({ searchParams }: { searchParams: Pro
         <div className="mb-2 font-semibold">Why candidates failed</div>
         <div className="flex flex-wrap gap-2 text-sm">
           {m.failReasons.map((r) => (
-            <span key={r.reason} className={cx("rounded-full px-3 py-1", r.reason.startsWith("unsafe") || r.reason === "celebrity" ? "bg-danger-soft text-danger" : "bg-line/60")}>
+            <span
+              key={r.reason}
+              className={cx(
+                "rounded-full px-3 py-1",
+                r.reason.startsWith("unsafe") || r.reason === "celebrity" ? "bg-danger-soft text-danger" : "bg-line/60",
+              )}
+            >
               {r.reason} · {r.n}
             </span>
           ))}

@@ -91,11 +91,17 @@ export function RequestClient({ initial, markDefault, credits }: { initial: View
   async function feedback(kind: "not_me" | "artifact" | "inappropriate") {
     if (!current) return;
     await api(`/api/results/${current.id}/feedback`, { body: { kind } });
-    setMsg({ tone: "ok", text: kind === "not_me" ? "Thanks. We use this to improve likeness." : "Thanks for the report. We'll review it." });
+    setMsg({
+      tone: "ok",
+      text: kind === "not_me" ? "Thanks. We use this to improve likeness." : "Thanks for the report. We'll review it.",
+    });
   }
 
   if (!done) {
-    const idx = Math.max(0, STAGES.findIndex(([s]) => s === view.status));
+    const idx = Math.max(
+      0,
+      STAGES.findIndex(([s]) => s === view.status),
+    );
     return (
       <Card className="space-y-5" aria-live="polite">
         <div>
@@ -105,7 +111,13 @@ export function RequestClient({ initial, markDefault, credits }: { initial: View
         <ol className="space-y-2.5">
           {STAGES.filter(([s]) => s !== "checking" || view.status === "checking").map(([s, label], i) => (
             <li key={s} className={cx("flex items-center gap-2.5 text-[15px]", i > idx && "text-muted")}>
-              {i < idx ? <span className="text-ok">✓</span> : i === idx ? <Spinner /> : <span className="inline-block size-4 rounded-full border border-line" />}
+              {i < idx ? (
+                <span className="text-ok">✓</span>
+              ) : i === idx ? (
+                <Spinner />
+              ) : (
+                <span className="inline-block size-4 rounded-full border border-line" />
+              )}
               {label}
               {s === "generating" && i === idx && view.progress.total ? (
                 <span className="text-sm text-muted">
@@ -153,11 +165,17 @@ export function RequestClient({ initial, markDefault, credits }: { initial: View
       {view.note ? <Notice tone="warn">{view.note}</Notice> : null}
       {current ? (
         // biome-ignore lint/performance/noImgElement: signed private URLs
-        <img src={current.previewUrl} alt="Generated photo of you" className="w-full rounded-2xl border border-line" />
+        <img src={current.previewUrl} alt="You in the generated scene" className="w-full rounded-2xl border border-line" />
       ) : null}
       <div className="grid grid-cols-4 gap-2">
         {view.results.map((r) => (
-          <button key={r.id} type="button" aria-pressed={r.id === current?.id} onClick={() => setSelected(r.id)} className={cx("overflow-hidden rounded-xl border-2", r.id === current?.id ? "border-accent" : "border-transparent")}>
+          <button
+            key={r.id}
+            type="button"
+            aria-pressed={r.id === current?.id}
+            onClick={() => setSelected(r.id)}
+            className={cx("overflow-hidden rounded-xl border-2", r.id === current?.id ? "border-accent" : "border-transparent")}
+          >
             {/* biome-ignore lint/performance/noImgElement: signed private URLs */}
             <img src={r.previewUrl} alt={`Option ${r.rank}`} className="aspect-[4/5] w-full object-cover" />
           </button>
@@ -184,7 +202,12 @@ export function RequestClient({ initial, markDefault, credits }: { initial: View
         <div className="font-medium">Refine this one</div>
         <div className="flex flex-wrap gap-2">
           {SUGGESTIONS.map((s) => (
-            <button key={s} type="button" onClick={() => setRefineText(s)} className="rounded-full border border-line px-3 py-1 text-sm hover:bg-bg">
+            <button
+              key={s}
+              type="button"
+              onClick={() => setRefineText(s)}
+              className="rounded-full border border-line px-3 py-1 text-sm hover:bg-bg"
+            >
               {s}
             </button>
           ))}
@@ -196,7 +219,13 @@ export function RequestClient({ initial, markDefault, credits }: { initial: View
             void refine(refineText);
           }}
         >
-          <Input value={refineText} maxLength={300} onChange={(e) => setRefineText(e.target.value)} placeholder="Describe a change" aria-label="Describe a change" />
+          <Input
+            value={refineText}
+            maxLength={300}
+            onChange={(e) => setRefineText(e.target.value)}
+            placeholder="Describe a change"
+            aria-label="Describe a change"
+          />
           <Button type="submit" disabled={!refineText.trim() || busy === "refine" || credits < 1}>
             {busy === "refine" ? "…" : "Refine"}
           </Button>

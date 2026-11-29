@@ -40,7 +40,11 @@ export async function spendCredits(tx: DbOrTx, userId: string, amount: number, r
 }
 
 /** Refund whatever a request was charged, exactly once. */
-export async function refundRequest(tx: DbOrTx, request: { id: string; userId: string; creditsCharged: number }, note?: string): Promise<boolean> {
+export async function refundRequest(
+  tx: DbOrTx,
+  request: { id: string; userId: string; creditsCharged: number },
+  note?: string,
+): Promise<boolean> {
   if (request.creditsCharged <= 0) return false;
   const existing = await tx
     .select({ id: creditLedger.id })

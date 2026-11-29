@@ -31,23 +31,56 @@ export default async function AdminUser({ params }: { params: Promise<{ id: stri
         <div className="font-medium">Actions</div>
         {u.status === "active" || u.status === "onboarding" ? (
           <>
-            <AdminAction endpoint={ep} body={{ action: "suspend" }} label="Suspend" variant="danger" noteField={{ name: "reason", placeholder: "Reason", required: true }} />
-            <AdminAction endpoint={ep} body={{ action: "ban" }} label="Ban" variant="danger" confirm="Ban this user?" noteField={{ name: "reason", placeholder: "Reason", required: true }} />
+            <AdminAction
+              endpoint={ep}
+              body={{ action: "suspend" }}
+              label="Suspend"
+              variant="danger"
+              noteField={{ name: "reason", placeholder: "Reason", required: true }}
+            />
+            <AdminAction
+              endpoint={ep}
+              body={{ action: "ban" }}
+              label="Ban"
+              variant="danger"
+              confirm="Ban this user?"
+              noteField={{ name: "reason", placeholder: "Reason", required: true }}
+            />
           </>
         ) : (
           <AdminAction endpoint={ep} body={{ action: "reinstate" }} label="Reinstate" />
         )}
-        <AdminAction endpoint={ep} body={{ action: "adjust_credits", note: "admin adjustment" }} label="Adjust credits" noteField={{ name: "delta", placeholder: "+/- credits", type: "number", required: true }} />
+        <AdminAction
+          endpoint={ep}
+          body={{ action: "adjust_credits", note: "admin adjustment" }}
+          label="Adjust credits"
+          noteField={{ name: "delta", placeholder: "+/- credits", type: "number", required: true }}
+        />
         <AdminAction endpoint={ep} body={{ action: "require_reverify" }} label="Require a new selfie check" />
-        {u.role !== "admin" ? <AdminAction endpoint={ep} body={{ action: "make_admin" }} label="Make admin" confirm="Give this user admin access?" variant="ghost" /> : null}
-        <AdminAction endpoint={ep} body={{ action: "delete_account" }} label="Delete account and data" variant="danger" confirm="Permanently delete this account and all its data?" />
+        {u.role !== "admin" ? (
+          <AdminAction
+            endpoint={ep}
+            body={{ action: "make_admin" }}
+            label="Make admin"
+            confirm="Give this user admin access?"
+            variant="ghost"
+          />
+        ) : null}
+        <AdminAction
+          endpoint={ep}
+          body={{ action: "delete_account" }}
+          label="Delete account and data"
+          variant="danger"
+          confirm="Permanently delete this account and all its data?"
+        />
       </Card>
       <Card>
         <div className="mb-2 font-medium">Selfie checks</div>
         <ul className="space-y-1 text-sm">
           {verifications.map((v) => (
             <li key={v.id}>
-              {v.status} · liveness {v.livenessScore?.toFixed(1) ?? "—"} · age {v.ageLow ?? "?"}–{v.ageHigh ?? "?"} · {v.createdAt.toLocaleString()}
+              {v.status} · liveness {v.livenessScore?.toFixed(1) ?? "—"} · age {v.ageLow ?? "?"}–{v.ageHigh ?? "?"} ·{" "}
+              {v.createdAt.toLocaleString()}
               {v.flaggedForReview ? <Badge tone="warn">review</Badge> : null}
             </li>
           ))}
@@ -58,7 +91,8 @@ export default async function AdminUser({ params }: { params: Promise<{ id: stri
         <ul className="space-y-1 text-sm">
           {requests.map((r) => (
             <li key={r.id}>
-              {r.createdAt.toLocaleString()} · {r.kind} · {r.mode} · {r.scenePreset ?? "custom"} {r.userText ? `"${r.userText}"` : ""} · <b>{r.status}</b> · ${Number(r.costUsd).toFixed(3)}
+              {r.createdAt.toLocaleString()} · {r.kind} · {r.mode} · {r.scenePreset ?? "custom"} {r.userText ? `"${r.userText}"` : ""} ·{" "}
+              <b>{r.status}</b> · ${Number(r.costUsd).toFixed(3)}
             </li>
           ))}
         </ul>

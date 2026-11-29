@@ -1,4 +1,4 @@
-import { biometricConsentText, BIOMETRIC_CONSENT_VERSION, termsSummaryText } from "@app/core/content/consent";
+import { BIOMETRIC_CONSENT_VERSION, biometricConsentText, termsSummaryText } from "@app/core/content/consent";
 import { hasConsent } from "@app/core/users";
 import { redirect } from "next/navigation";
 import { OnboardingSteps } from "@/components/steps";
@@ -18,9 +18,12 @@ export default async function ConsentPage() {
       <OnboardingSteps current={2} />
       <PageTitle sub="Please read this before the selfie check.">How we use your face data</PageTitle>
       <Card className="space-y-4">
-        <div className="max-h-80 overflow-y-auto whitespace-pre-line rounded-xl bg-bg p-4 text-[14px] leading-relaxed" tabIndex={0} aria-label="Biometric consent notice">
+        <section
+          className="max-h-80 overflow-y-auto whitespace-pre-line rounded-xl bg-bg p-4 text-[14px] leading-relaxed"
+          aria-label="Biometric consent notice"
+        >
           {biometricConsentText()}
-        </div>
+        </section>
         <div className="rounded-xl bg-bg p-4 text-[14px] leading-relaxed">
           <div className="mb-1 font-medium">The rules</div>
           {termsSummaryText()}

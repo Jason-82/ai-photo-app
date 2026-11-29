@@ -8,10 +8,19 @@ import {
   RecognizeCelebritiesCommand,
   RekognitionClient,
 } from "@aws-sdk/client-rekognition";
-import { env } from "../env";
 import type { FaceBox } from "../db/schema";
+import { env } from "../env";
 import { forAnalysis } from "../images/process";
-import type { CelebrityHit, CompareResult, DetectedFace, FaceService, LivenessResult, LivenessService, LivenessSession, ModerationLabel } from "./types";
+import type {
+  CelebrityHit,
+  CompareResult,
+  DetectedFace,
+  FaceService,
+  LivenessResult,
+  LivenessService,
+  LivenessSession,
+  ModerationLabel,
+} from "./types";
 
 const toBox = (b?: BoundingBox): FaceBox => ({
   left: Math.max(0, b?.Left ?? 0),
@@ -35,7 +44,9 @@ export class RekognitionFaceService implements FaceService {
   readonly provider = "rekognition";
 
   async detectFaces(image: Buffer): Promise<DetectedFace[]> {
-    const res = await rk().send(new DetectFacesCommand({ Image: { Bytes: await forAnalysis(image) }, Attributes: ["DEFAULT", "AGE_RANGE"] }));
+    const res = await rk().send(
+      new DetectFacesCommand({ Image: { Bytes: await forAnalysis(image) }, Attributes: ["DEFAULT", "AGE_RANGE"] }),
+    );
     return (res.FaceDetails ?? []).map((f) => ({
       box: toBox(f.BoundingBox),
       confidence: f.Confidence ?? 0,
@@ -72,7 +83,10 @@ export class RekognitionFaceService implements FaceService {
 
   async moderate(image: Buffer): Promise<ModerationLabel[]> {
     const res = await rk().send(
-      new DetectModerationLabelsCommand({ Image: { Bytes: await forAnalysis(image) }, MinConfidence: Math.min(50, env().MODERATION_MIN_CONFIDENCE) }),
+      new DetectModerationLabelsCommand({
+        Image: { Bytes: await forAnalysis(image) },
+        MinConfidence: Math.min(50, env().MODERATION_MIN_CONFIDENCE),
+      }),
     );
     return (res.ModerationLabels ?? []).map((l) => ({
       name: l.Name ?? "",

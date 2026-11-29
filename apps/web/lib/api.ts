@@ -25,7 +25,16 @@ export function errorResponse(err: unknown) {
   if (isUserError(err)) return json({ error: { code: err.code, message: err.message, details: err.details } }, err.status);
   if (err instanceof ZodError) {
     const first = err.issues[0];
-    return json({ error: { code: "invalid_input", message: first ? `${first.path.join(".") || "input"}: ${first.message}` : "Invalid input", issues: err.issues } }, 400);
+    return json(
+      {
+        error: {
+          code: "invalid_input",
+          message: first ? `${first.path.join(".") || "input"}: ${first.message}` : "Invalid input",
+          issues: err.issues,
+        },
+      },
+      400,
+    );
   }
   console.error("[api] unhandled error", err);
   return json({ error: { code: "server_error", message: "Something went wrong. Please try again." } }, 500);

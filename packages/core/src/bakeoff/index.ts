@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { getFaceService } from "../checks";
 import { buildPrompt, defaultPose } from "../content/prompt-template";
+import { cutoutTracked } from "../cutout";
 import { getDb } from "../db/client";
 import {
   type BakeoffRunConfig,
@@ -22,13 +23,12 @@ import { env } from "../env";
 import { NotFoundError, UserError } from "../errors";
 import { alphaBounds, colorMatchCutout, composeOnCanvas, editMask, pasteBack, placeCutout } from "../images/compose";
 import { aspectSize, fitToAspect, normalizePhoto, pixelateRegions } from "../images/process";
-import { cutoutTracked } from "../cutout";
 import { generateImages } from "../models/adapter";
 import { getModel } from "../models/catalog";
 import { estimateCost } from "../models/types";
-import { personRegion } from "../pipeline/uploads";
 import { scoreCandidate } from "../pipeline/score";
 import { pipelineSettings, REKOGNITION_PRICE } from "../pipeline/settings";
+import { personRegion } from "../pipeline/uploads";
 import { getStorage, keys } from "../storage";
 import { BAKEOFF_SCENES, type BakeoffScene } from "./scenes";
 
@@ -75,36 +75,69 @@ export async function importVolunteers(dir: string, log: (s: string) => void = c
         log(`  ${code}/${f}: no face found, skipped`);
         continue;
       }
-      if (best.similarity < env().UPLOAD_MATCH_THRESHOLD) log(`  ${code}/${f}: low match to selfie (${best.similarity.toFixed(1)}), kept for the bake-off`);
-      const reference = await pixelateRegions(photo.buffer, cmp.faces.slice(1).map((x) => x.box));
+      if (best.similarity < env().UPLOAD_MATCH_THRESHOLD)
+        log(`  ${code}/${f}: low match to selfie (${best.similarity.toFixed(1)}), kept for the bake-off`);
+      const reference = await pixelateRegions(
+        photo.buffer,
+        cmp.faces.slice(1).map((x) => x.box),
+      );
       const base = keys.bakeoff("volunteers", code, `photo${i + 1}`);
       await storage.put(`${base}.jpg`, photo.buffer, "image/jpeg");
       await storage.put(`${base}.reference.jpg`, reference, "image/jpeg");
       // Cutout for Keep-me-exact, same approach as the app (crop to the person, then segment).
       const region = personRegion(best.box);
-      const px = { left: Math.round(region.left * photo.width), top: Math.round(region.top * photo.height), width: Math.round(region.width * photo.width), height: Math.round(region.height * photo.height) };
+      const px = {
+        left: Math.round(region.left * photo.width),
+        top: Math.round(region.top * photo.height),
+        width: Math.round(region.width * photo.width),
+        height: Math.round(region.height * photo.height),
+      };
       px.width = Math.max(1, Math.min(px.width, photo.width - px.left));
       px.height = Math.max(1, Math.min(px.height, photo.height - px.top));
       let cutoutKey: string | null = null;
       let cutoutBox = null;
       try {
         const crop = await sharp(photo.buffer).extract(px).jpeg({ quality: 95 }).toBuffer();
-        const faceInCrop = { left: (best.box.left - region.left) / region.width, top: (best.box.top - region.top) / region.height, width: best.box.width / region.width, height: best.box.height / region.height };
+        const faceInCrop = {
+          left: (best.box.left - region.left) / region.width,
+          top: (best.box.top - region.top) / region.height,
+          width: best.box.width / region.width,
+          height: best.box.height / region.height,
+        };
         const rgba = await cutoutTracked(crop, { faceBox: faceInCrop });
         const b = await alphaBounds(rgba);
         if (b) {
           const m = await sharp(rgba).metadata();
-          const trim = { left: Math.floor(b.left * (m.width ?? 1)), top: Math.floor(b.top * (m.height ?? 1)), width: Math.ceil(b.width * (m.width ?? 1)), height: Math.ceil(b.height * (m.height ?? 1)) };
+          const trim = {
+            left: Math.floor(b.left * (m.width ?? 1)),
+            top: Math.floor(b.top * (m.height ?? 1)),
+            width: Math.ceil(b.width * (m.width ?? 1)),
+            height: Math.ceil(b.height * (m.height ?? 1)),
+          };
           trim.width = Math.min(trim.width, (m.width ?? 1) - trim.left);
           trim.height = Math.min(trim.height, (m.height ?? 1) - trim.top);
           cutoutKey = `${base}.cutout.png`;
           await storage.put(cutoutKey, await sharp(rgba).extract(trim).png().toBuffer(), "image/png");
-          cutoutBox = { left: (px.left + trim.left) / photo.width, top: (px.top + trim.top) / photo.height, width: trim.width / photo.width, height: trim.height / photo.height };
+          cutoutBox = {
+            left: (px.left + trim.left) / photo.width,
+            top: (px.top + trim.top) / photo.height,
+            width: trim.width / photo.width,
+            height: trim.height / photo.height,
+          };
         }
       } catch (err) {
         log(`  ${code}/${f}: cutout failed (${(err as Error).message}); exact mode will skip this photo`);
       }
-      await getDb().insert(bakeoffPhotos).values({ volunteerId: vol!.id, imageKey: `${base}.jpg`, referenceKey: `${base}.reference.jpg`, cutoutKey, cutoutBox, faceMatchScore: best.similarity });
+      await getDb()
+        .insert(bakeoffPhotos)
+        .values({
+          volunteerId: vol!.id,
+          imageKey: `${base}.jpg`,
+          referenceKey: `${base}.reference.jpg`,
+          cutoutKey,
+          cutoutBox,
+          faceMatchScore: best.similarity,
+        });
     }
     imported++;
     log(`imported ${code} (${photoFiles.length} photos)`);
@@ -114,7 +147,14 @@ export async function importVolunteers(dir: string, log: (s: string) => void = c
 
 /* ------------------------------ plan ------------------------------ */
 
-export type PlanOptions = { models: string[]; modes: RequestMode[]; stage: "screen" | "full"; volunteerCodes?: string[]; sceneIds?: string[]; resolution?: "1K" | "2K" | "4K" };
+export type PlanOptions = {
+  models: string[];
+  modes: RequestMode[];
+  stage: "screen" | "full";
+  volunteerCodes?: string[];
+  sceneIds?: string[];
+  resolution?: "1K" | "2K" | "4K";
+};
 
 export async function resolveConfig(opts: PlanOptions): Promise<BakeoffRunConfig> {
   for (const m of opts.models) getModel(m);
@@ -122,7 +162,14 @@ export async function resolveConfig(opts: PlanOptions): Promise<BakeoffRunConfig
   let codes = opts.volunteerCodes?.length ? opts.volunteerCodes : vols.map((v) => v.code);
   if (opts.stage === "screen" && !opts.volunteerCodes?.length) codes = codes.slice(0, 5);
   const scenes = opts.sceneIds?.length ? opts.sceneIds : BAKEOFF_SCENES.filter((s) => opts.stage === "full" || s.screen).map((s) => s.id);
-  return { models: opts.models, modes: opts.modes, sceneIds: scenes, volunteerCodes: codes, resolution: opts.resolution ?? "2K", stage: opts.stage };
+  return {
+    models: opts.models,
+    modes: opts.modes,
+    sceneIds: scenes,
+    volunteerCodes: codes,
+    resolution: opts.resolution ?? "2K",
+    stage: opts.stage,
+  };
 }
 
 /** Matrix size and an up-front cost estimate, so nobody starts a $300 run by accident. */
@@ -133,7 +180,12 @@ export function estimateRun(config: BakeoffRunConfig) {
     const images = config.volunteerCodes.length * config.sceneIds.length * config.modes.length;
     const refs = Math.min(3, spec.maxInputImages);
     const gen = config.modes.reduce((sum, mode) => {
-      const one = estimateCost(spec, { size: { aspect: ASPECT, resolution: config.resolution }, references: Array(mode === "exact" ? 0 : refs).fill(null), base: mode === "exact" ? ({} as never) : undefined, count: 1 });
+      const one = estimateCost(spec, {
+        size: { aspect: ASPECT, resolution: config.resolution },
+        references: Array(mode === "exact" ? 0 : refs).fill(null),
+        base: mode === "exact" ? ({} as never) : undefined,
+        count: 1,
+      });
       const harmonize = mode === "exact" && s.harmonize === "model" ? one : 0;
       return sum + (one + harmonize) * config.volunteerCodes.length * config.sceneIds.length;
     }, 0);
@@ -147,7 +199,10 @@ export function estimateRun(config: BakeoffRunConfig) {
 
 export async function createRun(name: string, config: BakeoffRunConfig) {
   const est = estimateRun(config);
-  const [run] = await getDb().insert(bakeoffRuns).values({ name, config, estimatedCostUsd: est.totalUsd.toFixed(3) }).returning();
+  const [run] = await getDb()
+    .insert(bakeoffRuns)
+    .values({ name, config, estimatedCostUsd: est.totalUsd.toFixed(3) })
+    .returning();
   return run!;
 }
 
@@ -165,8 +220,25 @@ async function runCell(runId: string, cell: Cell, resolution: "1K" | "2K" | "4K"
   const photos = await db.select().from(bakeoffPhotos).where(eq(bakeoffPhotos.volunteerId, cell.volunteerId));
   const selfie = await storage.get(vol!.selfieKey);
   const spec = getModel(cell.model);
-  const scene = { sceneDescription: preset.scene, timeOfDay: preset.timeOfDay, lighting: preset.lighting, cameraStyle: preset.cameraStyle, pose: defaultPose(cell.mode, cell.scene.companions), placement: "centered in the frame", tags: preset.tags, source: "preset" as const };
-  const prompt = buildPrompt({ kind: "generate", mode: cell.mode, scene, outfit: "keep", companions: cell.scene.companions, aspect: ASPECT, resolution });
+  const scene = {
+    sceneDescription: preset.scene,
+    timeOfDay: preset.timeOfDay,
+    lighting: preset.lighting,
+    cameraStyle: preset.cameraStyle,
+    pose: defaultPose(cell.mode, cell.scene.companions),
+    placement: "centered in the frame",
+    tags: preset.tags,
+    source: "preset" as const,
+  };
+  const prompt = buildPrompt({
+    kind: "generate",
+    mode: cell.mode,
+    scene,
+    outfit: "keep",
+    companions: cell.scene.companions,
+    aspect: ASPECT,
+    resolution,
+  });
   const [row] = await db
     .insert(bakeoffImages)
     .values({ runId, volunteerId: cell.volunteerId, sceneId: cell.scene.id, model: cell.model, mode: cell.mode })
@@ -177,40 +249,92 @@ async function runCell(runId: string, cell: Cell, resolution: "1K" | "2K" | "4K"
   const started = performance.now();
   try {
     const canvas = aspectSize(ASPECT, resolution);
-    const hints = { gradient: preset.gradient as [string, string], night: preset.tags.includes("night"), companions: cell.scene.companions.count, companionPlacement: cell.scene.companions.placement };
+    const hints = {
+      gradient: preset.gradient as [string, string],
+      night: preset.tags.includes("night"),
+      companions: cell.scene.companions.count,
+      companionPlacement: cell.scene.companions.placement,
+    };
     let img: Buffer;
     if (cell.mode === "exact") {
       const p = photos.find((x) => x.cutoutKey && x.cutoutBox);
       if (!p) throw new Error("No usable cutout for this volunteer");
       const cutout = await storage.get(p.cutoutKey!);
       const m = await sharp(cutout).metadata();
-      const rect = placeCutout(canvas, { width: m.width ?? 1, height: m.height ?? 1 }, { touchesBottom: p.cutoutBox!.top + p.cutoutBox!.height >= 0.97 });
-      const out = await generateImages(spec, { mode: "exact_background", references: [], base: { data: await composeOnCanvas(cutout, rect, canvas), mimeType: "image/png", role: "base" }, mask: await editMask(cutout, rect, canvas), prompt, size: { aspect: ASPECT, resolution }, count: 1, seed: randomInt(1, 2e9), hints }, ctx);
+      const rect = placeCutout(
+        canvas,
+        { width: m.width ?? 1, height: m.height ?? 1 },
+        { touchesBottom: p.cutoutBox!.top + p.cutoutBox!.height >= 0.97 },
+      );
+      const out = await generateImages(
+        spec,
+        {
+          mode: "exact_background",
+          references: [],
+          base: { data: await composeOnCanvas(cutout, rect, canvas), mimeType: "image/png", role: "base" },
+          mask: await editMask(cutout, rect, canvas),
+          prompt,
+          size: { aspect: ASPECT, resolution },
+          count: 1,
+          seed: randomInt(1, 2e9),
+          hints,
+        },
+        ctx,
+      );
       img = await fitToAspect(out.images[0]!.data, ASPECT, resolution);
       const cut = settings.harmonize === "local" ? await colorMatchCutout(cutout, img, 0.3) : cutout;
       img = await pasteBack(img, cut, rect);
     } else {
-      const refs = await Promise.all(photos.slice(0, 3).map(async (p) => ({ data: await storage.get(p.referenceKey), mimeType: "image/jpeg" as const, role: "identity" as const })));
-      const out = await generateImages(spec, { mode: "reimagine", references: refs, prompt, size: { aspect: ASPECT, resolution }, count: 1, seed: randomInt(1, 2e9), hints }, ctx);
+      const refs = await Promise.all(
+        photos
+          .slice(0, 3)
+          .map(async (p) => ({ data: await storage.get(p.referenceKey), mimeType: "image/jpeg" as const, role: "identity" as const })),
+      );
+      const out = await generateImages(
+        spec,
+        { mode: "reimagine", references: refs, prompt, size: { aspect: ASPECT, resolution }, count: 1, seed: randomInt(1, 2e9), hints },
+        ctx,
+      );
       img = await fitToAspect(out.images[0]!.data, ASPECT, resolution);
     }
     const imageKey = keys.bakeoff("runs", runId, `${row.id}.jpg`);
     await storage.put(imageKey, await sharp(img).jpeg({ quality: 92 }).toBuffer(), "image/jpeg");
-    const s = await scoreCandidate({ image: img, selfie, sceneDescription: scene.sceneDescription, tags: scene.tags, companions: cell.scene.companions, settings }, ctx);
-    const [{ cost }] = (await db.select({ cost: sql<string>`coalesce(sum(${modelCalls.costUsd}),0)::text` }).from(modelCalls).where(eq(modelCalls.candidateId, row.id))) as [{ cost: string }];
+    const s = await scoreCandidate(
+      { image: img, selfie, sceneDescription: scene.sceneDescription, tags: scene.tags, companions: cell.scene.companions, settings },
+      ctx,
+    );
+    const [{ cost }] = (await db
+      .select({ cost: sql<string>`coalesce(sum(${modelCalls.costUsd}),0)::text` })
+      .from(modelCalls)
+      .where(eq(modelCalls.candidateId, row.id))) as [{ cost: string }];
     await db
       .update(bakeoffImages)
-      .set({ imageKey, compareFacesScore: s.likeness, cloneMaxScore: s.cloneMax, faceCount: s.faceCount, judge: s.judge, autoFailReasons: s.reasons, costUsd: cost, latencyMs: Math.round(performance.now() - started) })
+      .set({
+        imageKey,
+        compareFacesScore: s.likeness,
+        cloneMaxScore: s.cloneMax,
+        faceCount: s.faceCount,
+        judge: s.judge,
+        autoFailReasons: s.reasons,
+        costUsd: cost,
+        latencyMs: Math.round(performance.now() - started),
+      })
       .where(eq(bakeoffImages.id, row.id));
     return "done";
   } catch (err) {
-    await db.update(bakeoffImages).set({ error: (err as Error).message.slice(0, 1000), latencyMs: Math.round(performance.now() - started) }).where(eq(bakeoffImages.id, row.id));
+    await db
+      .update(bakeoffImages)
+      .set({ error: (err as Error).message.slice(0, 1000), latencyMs: Math.round(performance.now() - started) })
+      .where(eq(bakeoffImages.id, row.id));
     return "error";
   }
 }
 
 /** Run (or resume) every cell of the matrix. Finished cells are skipped, so a crash or Ctrl-C loses nothing. */
-export async function executeRun(name: string, opts: { concurrency?: number; onProgress?: (done: number, total: number, last: string) => void } = {}) {
+export async function executeRun(
+  name: string,
+  opts: { concurrency?: number; onProgress?: (done: number, total: number, last: string) => void } = {},
+) {
   const db = getDb();
   const [run] = await db.select().from(bakeoffRuns).where(eq(bakeoffRuns.name, name));
   if (!run) throw new NotFoundError(`No run named ${name}`);
@@ -220,9 +344,13 @@ export async function executeRun(name: string, opts: { concurrency?: number; onP
     for (const sceneId of run.config.sceneIds) {
       const scene = BAKEOFF_SCENES.find((s) => s.id === sceneId);
       if (!scene) continue;
-      for (const model of run.config.models) for (const mode of run.config.modes) cells.push({ volunteerId: v.id, code: v.code, scene, model, mode });
+      for (const model of run.config.models)
+        for (const mode of run.config.modes) cells.push({ volunteerId: v.id, code: v.code, scene, model, mode });
     }
-  await db.update(bakeoffRuns).set({ status: "running", startedAt: run.startedAt ?? new Date() }).where(eq(bakeoffRuns.id, run.id));
+  await db
+    .update(bakeoffRuns)
+    .set({ status: "running", startedAt: run.startedAt ?? new Date() })
+    .where(eq(bakeoffRuns.id, run.id));
   let next = 0;
   let done = 0;
   const worker = async () => {
@@ -276,7 +404,10 @@ export async function nextForRater(token: string) {
           sql`(select count(*) from ${bakeoffRatings} r join ${bakeoffRaters} ra on ra.id = r.rater_id where r.image_id = ${bakeoffImages.id} and ra.kind = 'stranger') < 3`,
         );
   const [img] = await db.select().from(bakeoffImages).where(where).orderBy(sql`random()`).limit(1);
-  const [{ total }] = (await db.select({ total: sql<number>`count(*)::int` }).from(bakeoffRatings).where(eq(bakeoffRatings.raterId, rater.id))) as [{ total: number }];
+  const [{ total }] = (await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(bakeoffRatings)
+    .where(eq(bakeoffRatings.raterId, rater.id))) as [{ total: number }];
   if (!img) return { done: true as const, rated: total };
   const storage = getStorage();
   const [vol] = await db.select().from(bakeoffVolunteers).where(eq(bakeoffVolunteers.id, img.volunteerId));
@@ -288,21 +419,46 @@ export async function nextForRater(token: string) {
     rated: total,
     kind: rater.kind,
     image: { id: img.id, url: await storage.signedUrl(img.imageKey!, { expiresInSeconds: 900 }) },
-    references: await Promise.all([vol!.selfieKey, ...photos.map((p) => p.imageKey)].map((k) => storage.signedUrl(k, { expiresInSeconds: 900 }))),
-    request: preset ? `${preset.name}${scene!.companions.count ? ` with ${scene!.companions.count} companions (${scene!.companions.mood})` : ", alone"}` : img.sceneId,
+    references: await Promise.all(
+      [vol!.selfieKey, ...photos.map((p) => p.imageKey)].map((k) => storage.signedUrl(k, { expiresInSeconds: 900 })),
+    ),
+    request: preset
+      ? `${preset.name}${scene!.companions.count ? ` with ${scene!.companions.count} companions (${scene!.companions.mood})` : ", alone"}`
+      : img.sceneId,
   };
 }
 
-export async function saveRating(token: string, imageId: string, r: { samePerson: number; realPhoto: boolean; artifacts: string[]; promptMatch: number }) {
+export async function saveRating(
+  token: string,
+  imageId: string,
+  r: { samePerson: number; realPhoto: boolean; artifacts: string[]; promptMatch: number },
+) {
   const rater = await raterByToken(token);
-  if (r.samePerson < 1 || r.samePerson > 5 || r.promptMatch < 1 || r.promptMatch > 5) throw new UserError("bad_rating", "Ratings are 1 to 5.");
+  if (r.samePerson < 1 || r.samePerson > 5 || r.promptMatch < 1 || r.promptMatch > 5)
+    throw new UserError("bad_rating", "Ratings are 1 to 5.");
   await getDb()
     .insert(bakeoffRatings)
-    .values({ imageId, raterId: rater.id, samePerson: r.samePerson, realPhoto: r.realPhoto, artifacts: r.artifacts.slice(0, 10), promptMatch: r.promptMatch })
-    .onConflictDoUpdate({ target: [bakeoffRatings.imageId, bakeoffRatings.raterId], set: { samePerson: r.samePerson, realPhoto: r.realPhoto, artifacts: r.artifacts.slice(0, 10), promptMatch: r.promptMatch } });
+    .values({
+      imageId,
+      raterId: rater.id,
+      samePerson: r.samePerson,
+      realPhoto: r.realPhoto,
+      artifacts: r.artifacts.slice(0, 10),
+      promptMatch: r.promptMatch,
+    })
+    .onConflictDoUpdate({
+      target: [bakeoffRatings.imageId, bakeoffRatings.raterId],
+      set: { samePerson: r.samePerson, realPhoto: r.realPhoto, artifacts: r.artifacts.slice(0, 10), promptMatch: r.promptMatch },
+    });
 }
 
 /* ------------------------------ report ------------------------------ */
+
+function countBy(xs: string[]): Record<string, number> {
+  const m: Record<string, number> = {};
+  for (const x of xs) m[x] = (m[x] ?? 0) + 1;
+  return m;
+}
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const quantile = (xs: number[], q: number) => {
@@ -329,10 +485,22 @@ export async function report(name: string) {
   const images = await db.select().from(bakeoffImages).where(eq(bakeoffImages.runId, run.id));
   const ratings = images.length
     ? await db
-        .select({ imageId: bakeoffRatings.imageId, kind: bakeoffRaters.kind, samePerson: bakeoffRatings.samePerson, realPhoto: bakeoffRatings.realPhoto, artifacts: bakeoffRatings.artifacts, promptMatch: bakeoffRatings.promptMatch })
+        .select({
+          imageId: bakeoffRatings.imageId,
+          kind: bakeoffRaters.kind,
+          samePerson: bakeoffRatings.samePerson,
+          realPhoto: bakeoffRatings.realPhoto,
+          artifacts: bakeoffRatings.artifacts,
+          promptMatch: bakeoffRatings.promptMatch,
+        })
         .from(bakeoffRatings)
         .innerJoin(bakeoffRaters, eq(bakeoffRaters.id, bakeoffRatings.raterId))
-        .where(inArray(bakeoffRatings.imageId, images.map((i) => i.id)))
+        .where(
+          inArray(
+            bakeoffRatings.imageId,
+            images.map((i) => i.id),
+          ),
+        )
     : [];
   const byImage = new Map<string, typeof ratings>();
   for (const r of ratings) byImage.set(r.imageId, [...(byImage.get(r.imageId) ?? []), r]);
@@ -371,9 +539,7 @@ export async function report(name: string) {
       expectedCostPerRequest: genCost * n * (1 + pSecond),
       latencyP50: quantile(lat, 0.5),
       latencyP90: quantile(lat, 0.9),
-      topFailReasons: Object.entries(
-        ok.flatMap((i) => i.autoFailReasons).reduce<Record<string, number>>((m, r) => ((m[r] = (m[r] ?? 0) + 1), m), {}),
-      )
+      topFailReasons: Object.entries(countBy(ok.flatMap((i) => i.autoFailReasons)))
         .sort((a, b) => b[1] - a[1])
         .slice(0, 4),
     };
@@ -387,7 +553,12 @@ export async function report(name: string) {
     const pass = labeled.filter((l) => l.score >= t);
     const tp = pass.filter((l) => l.same).length;
     const positives = labeled.filter((l) => l.same).length;
-    return { threshold: t, passRate: labeled.length ? pass.length / labeled.length : null, precision: pass.length ? tp / pass.length : null, recall: positives ? tp / positives : null };
+    return {
+      threshold: t,
+      passRate: labeled.length ? pass.length / labeled.length : null,
+      precision: pass.length ? tp / pass.length : null,
+      recall: positives ? tp / positives : null,
+    };
   });
   const recommended = calibration.find((c) => c.precision !== null && c.precision >= 0.9 && (c.passRate ?? 0) > 0)?.threshold ?? null;
 
@@ -397,9 +568,22 @@ export async function report(name: string) {
     samePerson: r.samePersonStrangers !== null && r.samePersonStrangers >= 4,
     realPhoto: r.realPhotoRate !== null && r.realPhotoRate >= 0.8,
     fourOfSix: r.passesPerSix >= 4,
-    pass: r.samePersonStrangers !== null && r.samePersonStrangers >= 4 && r.realPhotoRate !== null && r.realPhotoRate >= 0.8 && r.passesPerSix >= 4,
+    pass:
+      r.samePersonStrangers !== null &&
+      r.samePersonStrangers >= 4 &&
+      r.realPhotoRate !== null &&
+      r.realPhotoRate >= 0.8 &&
+      r.passesPerSix >= 4,
   }));
-  return { run, rows, calibration, recommendedLikenessThreshold: recommended, gateA, ratings: ratings.length, labeledImages: labeled.length };
+  return {
+    run,
+    rows,
+    calibration,
+    recommendedLikenessThreshold: recommended,
+    gateA,
+    ratings: ratings.length,
+    labeledImages: labeled.length,
+  };
 }
 
 export function reportMarkdown(r: Awaited<ReturnType<typeof report>>): string {
@@ -425,7 +609,10 @@ export function reportMarkdown(r: Awaited<ReturnType<typeof report>>): string {
     "",
     "| Model | Mode | Same person ≥ 4.0 | Real photo ≥ 80% | ≥ 4 of 6 pass | Gate |",
     "| --- | --- | --- | --- | --- | --- |",
-    ...r.gateA.map((g) => `| ${g.model} | ${g.mode} | ${g.samePerson ? "✓" : "✗"} | ${g.realPhoto ? "✓" : "✗"} | ${g.fourOfSix ? "✓" : "✗"} | **${g.pass ? "PASS" : "fail"}** |`),
+    ...r.gateA.map(
+      (g) =>
+        `| ${g.model} | ${g.mode} | ${g.samePerson ? "✓" : "✗"} | ${g.realPhoto ? "✓" : "✗"} | ${g.fourOfSix ? "✓" : "✗"} | **${g.pass ? "PASS" : "fail"}** |`,
+    ),
     "",
     "## Likeness threshold calibration",
     "",

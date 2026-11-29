@@ -5,10 +5,10 @@ import { type RequestMode, results } from "../db/schema";
 import { env } from "../env";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { recordEvent } from "../events";
-import { labelImage } from "../labeler/c2pa";
-import { applyInvisibleWatermark } from "../labeler/watermark";
 import { addVisibleMark } from "../images/mark";
 import { phash } from "../images/phash";
+import { labelImage } from "../labeler/c2pa";
+import { applyInvisibleWatermark } from "../labeler/watermark";
 import { getStorage, keys } from "../storage";
 import { isBlockedImage } from "./uploads";
 
@@ -34,9 +34,22 @@ export async function deliverResult(input: DeliverInput) {
   const hash = await phash(fullJpeg);
   if (await isBlockedImage(hash)) return null;
   const { data: watermarked } = await applyInvisibleWatermark(fullJpeg, resultId);
-  const full = await labelImage({ image: watermarked, mimeType: "image/jpeg", resultRef: resultId, mode: input.mode, modelLabel: input.modelLabel, providerAsset: input.providerAsset });
+  const full = await labelImage({
+    image: watermarked,
+    mimeType: "image/jpeg",
+    resultRef: resultId,
+    mode: input.mode,
+    modelLabel: input.modelLabel,
+    providerAsset: input.providerAsset,
+  });
   const previewJpeg = await sharp(watermarked).resize({ width: 1080, height: 1350, fit: "inside" }).jpeg({ quality: 84 }).toBuffer();
-  const preview = await labelImage({ image: previewJpeg, mimeType: "image/jpeg", resultRef: resultId, mode: input.mode, modelLabel: input.modelLabel });
+  const preview = await labelImage({
+    image: previewJpeg,
+    mimeType: "image/jpeg",
+    resultRef: resultId,
+    mode: input.mode,
+    modelLabel: input.modelLabel,
+  });
   const meta = await sharp(fullJpeg).metadata();
   const fullKey = keys.resultFull(input.userId, resultId);
   const previewKey = keys.resultPreview(input.userId, resultId);
@@ -68,7 +81,10 @@ export async function deliverResult(input: DeliverInput) {
  */
 export async function downloadResult(userId: string, resultId: string, opts: { mark: boolean }) {
   const db = getDb();
-  const [r] = await db.select().from(results).where(and(eq(results.id, resultId), isNull(results.deletedAt)));
+  const [r] = await db
+    .select()
+    .from(results)
+    .where(and(eq(results.id, resultId), isNull(results.deletedAt)));
   if (!r) throw new NotFoundError("Photo not found");
   if (r.userId !== userId) throw new ForbiddenError();
   const storage = getStorage();
@@ -77,8 +93,18 @@ export async function downloadResult(userId: string, resultId: string, opts: { m
     if (!r.markedKey || !(await storage.exists(r.markedKey))) {
       const master = await storage.get(r.imageKey);
       const marked = await addVisibleMark(master, env().APP_NAME);
-      const mode = (await db.query.requests.findFirst({ where: (q, { eq: e }) => e(q.id, r.requestId), columns: { mode: true, model: true } })) ?? { mode: "reimagine" as const, model: "unknown" };
-      const labeled = await labelImage({ image: marked, mimeType: "image/jpeg", resultRef: r.id, mode: mode.mode, modelLabel: mode.model, visibleMark: true });
+      const mode = (await db.query.requests.findFirst({
+        where: (q, { eq: e }) => e(q.id, r.requestId),
+        columns: { mode: true, model: true },
+      })) ?? { mode: "reimagine" as const, model: "unknown" };
+      const labeled = await labelImage({
+        image: marked,
+        mimeType: "image/jpeg",
+        resultRef: r.id,
+        mode: mode.mode,
+        modelLabel: mode.model,
+        visibleMark: true,
+      });
       const markedKey = keys.resultMarked(userId, r.id);
       await storage.put(markedKey, labeled.data, "image/jpeg");
       await db.update(results).set({ markedKey }).where(eq(results.id, r.id));
@@ -96,7 +122,10 @@ export async function downloadResult(userId: string, resultId: string, opts: { m
 
 export async function deleteResult(userId: string, resultId: string): Promise<void> {
   const db = getDb();
-  const [r] = await db.select().from(results).where(and(eq(results.id, resultId), eq(results.userId, userId)));
+  const [r] = await db
+    .select()
+    .from(results)
+    .where(and(eq(results.id, resultId), eq(results.userId, userId)));
   if (!r) throw new NotFoundError("Photo not found");
   const storage = getStorage();
   for (const k of [r.imageKey, r.previewKey, r.markedKey]) if (k) await storage.delete(k);

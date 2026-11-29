@@ -14,7 +14,16 @@ function Scale({ value, onChange, labels }: { value: number; onChange: (n: numbe
     <div>
       <div className="flex gap-1.5">
         {[1, 2, 3, 4, 5].map((n) => (
-          <button key={n} type="button" aria-pressed={value === n} onClick={() => onChange(n)} className={cx("size-11 rounded-xl border-2 text-base font-medium", value === n ? "border-accent bg-accent-soft text-accent" : "border-line bg-card")}>
+          <button
+            key={n}
+            type="button"
+            aria-pressed={value === n}
+            onClick={() => onChange(n)}
+            className={cx(
+              "size-11 rounded-xl border-2 text-base font-medium",
+              value === n ? "border-accent bg-accent-soft text-accent" : "border-line bg-card",
+            )}
+          >
             {n}
           </button>
         ))}
@@ -65,7 +74,9 @@ export function RateClient({ token }: { token: string }) {
         <span className="text-sm text-muted">{next.rated} rated</span>
       </div>
       <Card className="space-y-2 p-3">
-        <div className="text-xs font-medium uppercase tracking-wide text-muted">{self ? "Your reference photos" : "Reference photos of the person"}</div>
+        <div className="text-xs font-medium uppercase tracking-wide text-muted">
+          {self ? "Your reference photos" : "Reference photos of the person"}
+        </div>
         <div className="flex gap-2 overflow-x-auto">
           {next.references.map((u) => (
             // biome-ignore lint/performance/noImgElement: signed private URLs
@@ -78,7 +89,9 @@ export function RateClient({ token }: { token: string }) {
       <p className="text-sm text-muted">Requested: {next.request}</p>
       <Card className="space-y-5">
         <div>
-          <div className="mb-2 font-medium">{self ? "Does this look like you?" : "Is the main person the same person as in the references?"}</div>
+          <div className="mb-2 font-medium">
+            {self ? "Does this look like you?" : "Is the main person the same person as in the references?"}
+          </div>
           <Scale value={same} onChange={setSame} labels={["Not at all", "Definitely"]} />
         </div>
         <div>
@@ -96,7 +109,16 @@ export function RateClient({ token }: { token: string }) {
           <div className="mb-2 font-medium">Anything wrong?</div>
           <div className="flex flex-wrap gap-2">
             {ARTIFACTS.map((a) => (
-              <button key={a} type="button" aria-pressed={artifacts.includes(a)} onClick={() => setArtifacts((x) => (x.includes(a) ? x.filter((y) => y !== a) : [...x, a]))} className={cx("rounded-full border px-3 py-1 text-sm", artifacts.includes(a) ? "border-danger bg-danger-soft text-danger" : "border-line")}>
+              <button
+                key={a}
+                type="button"
+                aria-pressed={artifacts.includes(a)}
+                onClick={() => setArtifacts((x) => (x.includes(a) ? x.filter((y) => y !== a) : [...x, a]))}
+                className={cx(
+                  "rounded-full border px-3 py-1 text-sm",
+                  artifacts.includes(a) ? "border-danger bg-danger-soft text-danger" : "border-line",
+                )}
+              >
                 {a}
               </button>
             ))}
@@ -111,7 +133,11 @@ export function RateClient({ token }: { token: string }) {
           disabled={!same || real === null || !match || busy}
           onClick={async () => {
             setBusy(true);
-            const res = await fetch("/api/bakeoff/ratings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, imageId: next.image.id, samePerson: same, realPhoto: real, artifacts, promptMatch: match }) });
+            const res = await fetch("/api/bakeoff/ratings", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ token, imageId: next.image.id, samePerson: same, realPhoto: real, artifacts, promptMatch: match }),
+            });
             setBusy(false);
             if (!res.ok) setError((await res.json()).error?.message ?? "Couldn't save.");
             else void load();

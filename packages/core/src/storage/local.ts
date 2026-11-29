@@ -40,12 +40,15 @@ export class LocalStorage implements Storage {
   async read(key: string): Promise<{ data: Buffer; contentType: string }> {
     const raw = await readFile(this.file(key));
     if (!raw.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error(`Unrecognized object format for ${key}`);
-    let o = MAGIC.length;
-    const iv = raw.subarray(o, (o += 12));
-    const tag = raw.subarray(o, (o += 16));
-    const headerLen = raw.readUInt16BE(o);
-    o += 2;
-    const header = JSON.parse(raw.subarray(o, (o += headerLen)).toString()) as { contentType: string };
+    const ivStart = MAGIC.length;
+    const tagStart = ivStart + 12;
+    const lenStart = tagStart + 16;
+    const headerStart = lenStart + 2;
+    const iv = raw.subarray(ivStart, tagStart);
+    const tag = raw.subarray(tagStart, lenStart);
+    const bodyStart = headerStart + raw.readUInt16BE(lenStart);
+    const header = JSON.parse(raw.subarray(headerStart, bodyStart).toString()) as { contentType: string };
+    const o = bodyStart;
     const decipher = createDecipheriv("aes-256-gcm", this.encKey, iv);
     decipher.setAuthTag(tag);
     const data = Buffer.concat([decipher.update(raw.subarray(o)), decipher.final()]);

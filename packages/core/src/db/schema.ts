@@ -195,18 +195,7 @@ export const uploads = pgTable(
   (t) => [index("uploads_user_idx").on(t.userId, t.createdAt), index("uploads_expires_idx").on(t.expiresAt)],
 );
 
-export type SceneTag =
-  | "beach"
-  | "pool"
-  | "water"
-  | "snow"
-  | "mountain"
-  | "city"
-  | "night"
-  | "indoor"
-  | "nature"
-  | "desert"
-  | "boat";
+export type SceneTag = "beach" | "pool" | "water" | "snow" | "mountain" | "city" | "night" | "indoor" | "nature" | "desert" | "boat";
 
 /** Curated scene presets. Seeded from content/presets.ts and editable by the owner. */
 export const presets = pgTable("presets", {
@@ -382,7 +371,11 @@ export const results = pgTable(
     deletedAt: timestamp("deleted_at", tz),
     createdAt: createdAt(),
   },
-  (t) => [index("results_user_idx").on(t.userId, t.createdAt), index("results_request_idx").on(t.requestId), index("results_phash_idx").on(t.phash)],
+  (t) => [
+    index("results_user_idx").on(t.userId, t.createdAt),
+    index("results_request_idx").on(t.requestId),
+    index("results_phash_idx").on(t.phash),
+  ],
 );
 
 export type FeedbackKind = "not_me" | "artifact" | "wrong_scene" | "inappropriate" | "other";
@@ -437,10 +430,7 @@ export const creditLedger = pgTable(
     note: text("note"),
     createdAt: createdAt(),
   },
-  (t) => [
-    index("credit_ledger_user_idx").on(t.userId, t.createdAt),
-    uniqueIndex("credit_ledger_payment_unique").on(t.stripePaymentId),
-  ],
+  (t) => [index("credit_ledger_user_idx").on(t.userId, t.createdAt), uniqueIndex("credit_ledger_payment_unique").on(t.stripePaymentId)],
 );
 
 export const creditPacks = pgTable("credit_packs", {

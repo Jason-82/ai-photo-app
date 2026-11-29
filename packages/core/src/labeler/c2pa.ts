@@ -62,7 +62,13 @@ export async function labelImage(input: LabelInput): Promise<{ data: Buffer; man
       parameters: { model: input.modelLabel },
     },
   ];
-  if (input.visibleMark) actions.push({ action: "c2pa.edited", when, softwareAgent: { name: appName, version: APP_VERSION }, description: "Added a visible AI label." });
+  if (input.visibleMark)
+    actions.push({
+      action: "c2pa.edited",
+      when,
+      softwareAgent: { name: appName, version: APP_VERSION },
+      description: "Added a visible AI label.",
+    });
 
   const builder = await Builder.withJsonAsync({
     claim_generator_info: [{ name: appName, version: APP_VERSION }],
@@ -76,10 +82,10 @@ export async function labelImage(input: LabelInput): Promise<{ data: Buffer; man
     try {
       const reader = await Reader.fromAsset({ buffer: input.providerAsset.data, mimeType: input.providerAsset.mimeType });
       if (reader) {
-        await builder.addIngredient(
-          JSON.stringify({ title: "model output", relationship: "componentOf" }),
-          { buffer: input.providerAsset.data, mimeType: input.providerAsset.mimeType },
-        );
+        await builder.addIngredient(JSON.stringify({ title: "model output", relationship: "componentOf" }), {
+          buffer: input.providerAsset.data,
+          mimeType: input.providerAsset.mimeType,
+        });
       }
     } catch {
       // No readable provider manifest; nothing to carry forward.
@@ -120,8 +126,12 @@ export async function readLabel(image: Buffer, mimeType?: string): Promise<Label
   };
   const codes = (store.validation_status ?? []).map((s) => s.code);
   const active = store.active_manifest ? store.manifests?.[store.active_manifest] : undefined;
-  const ref = active?.assertions?.find((a) => a.label === RESULT_ASSERTION || a.label.startsWith(`${RESULT_ASSERTION}.`))?.data as { ref?: string } | undefined;
-  const actionsAssertion = active?.assertions?.find((a) => a.label.startsWith("c2pa.actions"))?.data as { actions?: { digitalSourceType?: string }[] } | undefined;
+  const ref = active?.assertions?.find((a) => a.label === RESULT_ASSERTION || a.label.startsWith(`${RESULT_ASSERTION}.`))?.data as
+    | { ref?: string }
+    | undefined;
+  const actionsAssertion = active?.assertions?.find((a) => a.label.startsWith("c2pa.actions"))?.data as
+    | { actions?: { digitalSourceType?: string }[] }
+    | undefined;
   const aiGenerated = Boolean(actionsAssertion?.actions?.some((a) => a.digitalSourceType === TRAINED || a.digitalSourceType === COMPOSITE));
   return {
     present: true,

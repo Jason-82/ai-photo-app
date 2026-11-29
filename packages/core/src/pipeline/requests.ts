@@ -1,12 +1,19 @@
 import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import {
+  COMPANION_AGES,
+  COMPANION_BACKGROUNDS,
+  COMPANION_GENDERS,
+  COMPANION_MOODS,
+  MAX_COMPANIONS,
+  OUTFITS,
+} from "../content/prompt-template";
 import { checkText } from "../content/rules";
-import { COMPANION_AGES, COMPANION_BACKGROUNDS, COMPANION_GENDERS, COMPANION_MOODS, MAX_COMPANIONS, OUTFITS } from "../content/prompt-template";
+import { spendCredits } from "../credits/ledger";
 import { getDb } from "../db/client";
 import { type CompanionSettings, candidates, contentRules, presets, type RequestStatus, requests, results, uploads } from "../db/schema";
 import { env } from "../env";
 import { NotFoundError, UserError } from "../errors";
-import { spendCredits } from "../credits/ledger";
 import { recordEvent } from "../events";
 import { ASPECTS } from "../images/process";
 import { primaryModel } from "../models/catalog";
@@ -31,7 +38,14 @@ export const CreateRequestSchema = z
     presetId: z.string().max(64).optional().nullable(),
     userText: z.string().trim().max(400).optional().nullable(),
     mode: z.enum(["exact", "reimagine"]),
-    companions: CompanionSchema.default({ count: 0, ages: "20s to 30s", genders: "natural mix", backgrounds: "natural mix", mood: "smiling", placement: "beside" }),
+    companions: CompanionSchema.default({
+      count: 0,
+      ages: "20s to 30s",
+      genders: "natural mix",
+      backgrounds: "natural mix",
+      mood: "smiling",
+      placement: "beside",
+    }),
     outfit: z.enum(Object.keys(OUTFITS) as [keyof typeof OUTFITS, ...(keyof typeof OUTFITS)[]]).default("keep"),
     aspect: z.enum(ASPECTS as [string, ...string[]]).default("4:5"),
   })
@@ -73,7 +87,8 @@ async function loadUsableUploads(userId: string, ids: string[]) {
     .select()
     .from(uploads)
     .where(and(eq(uploads.userId, userId), inArray(uploads.id, ids), eq(uploads.status, "accepted"), isNull(uploads.deletedAt)));
-  if (rows.length !== new Set(ids).size) throw new UserError("bad_uploads", "One of those photos is no longer available. Upload it again.", 422);
+  if (rows.length !== new Set(ids).size)
+    throw new UserError("bad_uploads", "One of those photos is no longer available. Upload it again.", 422);
   return rows;
 }
 
@@ -84,7 +99,10 @@ export async function createRequest(userId: string, raw: unknown, opts: { enqueu
   assertActive(user);
   await assertTextAllowed(input.userText);
   if (input.presetId) {
-    const [p] = await getDb().select().from(presets).where(and(eq(presets.id, input.presetId), eq(presets.active, true)));
+    const [p] = await getDb()
+      .select()
+      .from(presets)
+      .where(and(eq(presets.id, input.presetId), eq(presets.active, true)));
     if (!p) throw new UserError("bad_preset", "That scene isn't available.", 422);
   }
   const ups = await loadUsableUploads(userId, input.uploadIds);
@@ -118,7 +136,13 @@ export async function createRequest(userId: string, raw: unknown, opts: { enqueu
     return row!;
   });
   if (opts.enqueue !== false) await enqueue(QUEUES.requestRun, { requestId: request.id }, { singletonKey: request.id });
-  await recordEvent(userId, "request_created", { requestId: request.id, mode: input.mode, preset: input.presetId, companions: input.companions.count, freeText: Boolean(input.userText) });
+  await recordEvent(userId, "request_created", {
+    requestId: request.id,
+    mode: input.mode,
+    preset: input.presetId,
+    companions: input.companions.count,
+    freeText: Boolean(input.userText),
+  });
   return request;
 }
 
@@ -130,7 +154,10 @@ export async function createRefinement(userId: string, parentRequestId: string, 
   const user = await getUser(userId);
   assertActive(user);
   const db = getDb();
-  const [parent] = await db.select().from(requests).where(and(eq(requests.id, parentRequestId), eq(requests.userId, userId)));
+  const [parent] = await db
+    .select()
+    .from(requests)
+    .where(and(eq(requests.id, parentRequestId), eq(requests.userId, userId)));
   if (!parent) throw new NotFoundError("Request not found");
   const [base] = await db
     .select()
@@ -174,7 +201,10 @@ export async function createRefinement(userId: string, parentRequestId: string, 
 /** GET /api/requests/{id}: status, progress and (signed) results. */
 export async function getRequestView(userId: string, requestId: string) {
   const db = getDb();
-  const [req] = await db.select().from(requests).where(and(eq(requests.id, requestId), eq(requests.userId, userId)));
+  const [req] = await db
+    .select()
+    .from(requests)
+    .where(and(eq(requests.id, requestId), eq(requests.userId, userId)));
   if (!req) throw new NotFoundError("Request not found");
   const cands = await db
     .select({ status: candidates.status, batch: candidates.batch })

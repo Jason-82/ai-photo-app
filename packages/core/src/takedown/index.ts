@@ -45,7 +45,10 @@ export async function matchEvidence(image: Buffer): Promise<{ ids: string[]; met
   }
   const wm = await readInvisibleWatermark(image);
   if (wm) {
-    const r = await db.select({ id: results.id }).from(results).where(sql`${results.id}::text like ${`${wm}%`}`);
+    const r = await db
+      .select({ id: results.id })
+      .from(results)
+      .where(sql`${results.id}::text like ${`${wm}%`}`);
     if (r.length) return { ids: r.map((x) => x.id), method: "watermark", hash };
   }
   const near = await db
@@ -95,7 +98,9 @@ export async function submitTakedown(raw: unknown, evidence?: Buffer) {
     dueAt,
   });
   const email = getEmail();
-  await email.send({ to: input.requesterContact, ...templates.takedownReceived(number, dueAt) }).catch((e) => console.error("[takedown] email failed", e));
+  await email
+    .send({ to: input.requesterContact, ...templates.takedownReceived(number, dueAt) })
+    .catch((e) => console.error("[takedown] email failed", e));
   const staff = env().TAKEDOWN_NOTIFY_EMAILS.length ? env().TAKEDOWN_NOTIFY_EMAILS : env().ADMIN_EMAILS;
   for (const to of staff) await email.send({ to, ...templates.takedownStaffAlert(number, dueAt) }).catch(() => {});
   return { id, number, dueAt, matched: match.ids.length };
@@ -104,7 +109,14 @@ export async function submitTakedown(raw: unknown, evidence?: Buffer) {
 /** Public status lookup: number plus the email used, so numbers can't be enumerated. */
 export async function takedownStatus(number: string, contact: string) {
   const [t] = await getDb()
-    .select({ number: takedownRequests.number, status: takedownRequests.status, openedAt: takedownRequests.openedAt, dueAt: takedownRequests.dueAt, resolvedAt: takedownRequests.resolvedAt, contact: takedownRequests.requesterContact })
+    .select({
+      number: takedownRequests.number,
+      status: takedownRequests.status,
+      openedAt: takedownRequests.openedAt,
+      dueAt: takedownRequests.dueAt,
+      resolvedAt: takedownRequests.resolvedAt,
+      contact: takedownRequests.requesterContact,
+    })
     .from(takedownRequests)
     .where(eq(takedownRequests.number, number.trim().toUpperCase()));
   if (!t || t.contact.toLowerCase() !== contact.trim().toLowerCase()) throw new NotFoundError("No request with that number and email.");
@@ -139,7 +151,15 @@ export async function removeResults(resultIds: string[], reason: string, takedow
     if (r.phash) await db.insert(imageHashes).values({ hash: r.phash, reason, takedownId });
   }
   if (rows.length) {
-    await db.update(results).set({ deletedAt: new Date(), removedByTakedownId: takedownId ?? null }).where(inArray(results.id, rows.map((r) => r.id)));
+    await db
+      .update(results)
+      .set({ deletedAt: new Date(), removedByTakedownId: takedownId ?? null })
+      .where(
+        inArray(
+          results.id,
+          rows.map((r) => r.id),
+        ),
+      );
   }
   return rows;
 }
@@ -166,14 +186,26 @@ export async function resolveTakedown(takedownId: string, adminId: string, raw: 
     const ids = input.resultIds.length ? input.resultIds : t.matchedResultIds;
     if (!ids.length && !t.evidencePhash) throw new UserError("nothing_to_remove", "Pick the matching results first.");
     removed = await removeResults(ids, `takedown ${t.number}`, t.id);
-    if (t.evidencePhash) await db.insert(imageHashes).values({ hash: t.evidencePhash, reason: `takedown ${t.number} evidence`, takedownId: t.id });
+    if (t.evidencePhash)
+      await db.insert(imageHashes).values({ hash: t.evidencePhash, reason: `takedown ${t.number} evidence`, takedownId: t.id });
     const owners = [...new Set(removed.map((r) => r.userId))];
     for (const owner of owners) {
-      await db.insert(flags).values({ objectType: "result", objectId: removed.find((r) => r.userId === owner)!.id, userId: owner, reason: "takedown_removed", source: "takedown", details: { takedown: t.number } });
+      await db.insert(flags).values({
+        objectType: "result",
+        objectId: removed.find((r) => r.userId === owner)!.id,
+        userId: owner,
+        reason: "takedown_removed",
+        source: "takedown",
+        details: { takedown: t.number },
+      });
       const [u] = await db.select({ email: users.email }).from(users).where(eq(users.id, owner));
       if (u) {
         await getEmail()
-          .send({ to: u.email, subject: "A photo was removed from your library", text: `We removed a photo from your library after a removal request (${t.number}) under our terms. Reply to this email if you think this was a mistake.` })
+          .send({
+            to: u.email,
+            subject: "A photo was removed from your library",
+            text: `We removed a photo from your library after a removal request (${t.number}) under our terms. Reply to this email if you think this was a mistake.`,
+          })
           .catch(() => {});
       }
     }
@@ -191,7 +223,14 @@ export async function resolveTakedown(takedownId: string, adminId: string, raw: 
     })
     .where(eq(takedownRequests.id, t.id));
   await getEmail()
-    .send({ to: t.requesterContact, ...templates.takedownOutcome(t.number, status === "removed" ? "removed" : status === "rejected" ? "rejected" : "need_info", input.note) })
+    .send({
+      to: t.requesterContact,
+      ...templates.takedownOutcome(
+        t.number,
+        status === "removed" ? "removed" : status === "rejected" ? "rejected" : "need_info",
+        input.note,
+      ),
+    })
     .catch((e) => console.error("[takedown] outcome email failed", e));
   await audit(adminId, `takedown_${status}`, { type: "takedown", id: t.id }, { removed: removed.map((r) => r.id) }, ip);
 }
@@ -209,5 +248,11 @@ export async function takedownsNeedingAttention() {
   return getDb()
     .select({ number: takedownRequests.number, dueAt: takedownRequests.dueAt })
     .from(takedownRequests)
-    .where(and(inArray(takedownRequests.status, ["open", "in_review"]), isNull(takedownRequests.resolvedAt), sql`${takedownRequests.dueAt} < now() + interval '12 hours'`));
+    .where(
+      and(
+        inArray(takedownRequests.status, ["open", "in_review"]),
+        isNull(takedownRequests.resolvedAt),
+        sql`${takedownRequests.dueAt} < now() + interval '12 hours'`,
+      ),
+    );
 }

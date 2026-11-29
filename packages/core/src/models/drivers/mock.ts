@@ -3,8 +3,8 @@ import { env } from "../../env";
 import { drawMockTruth, mulberry32, readMockTruth } from "../../images/markers";
 import { keepMaskedPerson, overlaySubjectFromReference, renderMockScene } from "../../images/mock-art";
 import { aspectSize } from "../../images/process";
-import { sleep } from "./http";
 import type { GenerateRequest, GenerateResult, ImageModelDriver, ModelSpec } from "../types";
+import { sleep } from "./http";
 
 /**
  * Offline stand-in for an image model. Draws a synthetic scene, puts the user
@@ -18,7 +18,11 @@ export class MockDriver implements ImageModelDriver {
   async generate(spec: ModelSpec, req: GenerateRequest): Promise<GenerateResult> {
     const e = env();
     if (e.MOCK_LATENCY_MS > 0) await sleep(e.MOCK_LATENCY_MS * (0.6 + Math.random() * 0.8), req.signal);
-    const { width, height } = req.base ? await sharp(req.base.data).metadata().then((m) => ({ width: m.width ?? 1024, height: m.height ?? 1024 })) : aspectSize(req.size.aspect, req.size.resolution);
+    const { width, height } = req.base
+      ? await sharp(req.base.data)
+          .metadata()
+          .then((m) => ({ width: m.width ?? 1024, height: m.height ?? 1024 }))
+      : aspectSize(req.size.aspect, req.size.resolution);
     const images = [];
     for (let i = 0; i < req.count; i++) {
       const seed = (req.seed ?? Math.floor(Math.random() * 1e9)) + i * 7919;
@@ -28,7 +32,24 @@ export class MockDriver implements ImageModelDriver {
       if (req.mode === "harmonize" && req.base) {
         // A gentle warm grade; leave the truth cells alone.
         const graded = await sharp(req.base.data).modulate({ brightness: 1.02, saturation: 1.04 }).png().toBuffer();
-        img = await sharp(graded).composite([{ input: await sharp(req.base.data).extract({ left: 0, top: 0, width: Math.min(width, Math.round(width * 0.12)), height: Math.min(height, Math.round(width * 0.04)) }).png().toBuffer(), left: 0, top: 0 }]).png().toBuffer();
+        img = await sharp(graded)
+          .composite([
+            {
+              input: await sharp(req.base.data)
+                .extract({
+                  left: 0,
+                  top: 0,
+                  width: Math.min(width, Math.round(width * 0.12)),
+                  height: Math.min(height, Math.round(width * 0.04)),
+                })
+                .png()
+                .toBuffer(),
+              left: 0,
+              top: 0,
+            },
+          ])
+          .png()
+          .toBuffer();
         images.push({ data: img, mimeType: "image/png" });
         continue;
       }
@@ -46,7 +67,11 @@ export class MockDriver implements ImageModelDriver {
         img = await keepMaskedPerson(scene, req.base.data, req.mask);
       } else if (req.mode === "refine" && req.base) {
         const prior = await readMockTruth(req.base.data);
-        img = await sharp(req.base.data).resize(width, height).modulate({ hue: Math.round(rand() * 20) }).png().toBuffer();
+        img = await sharp(req.base.data)
+          .resize(width, height)
+          .modulate({ hue: Math.round(rand() * 20) })
+          .png()
+          .toBuffer();
         if (prior && prior !== "other_person") companions = prior.companions;
       } else {
         const ref = req.references[0]?.data;

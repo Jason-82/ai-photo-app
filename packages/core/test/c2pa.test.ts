@@ -1,13 +1,21 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { labelImage, readLabel } from "../src/labeler/c2pa";
 import { addVisibleMark } from "../src/images/mark";
+import { labelImage, readLabel } from "../src/labeler/c2pa";
 import { portrait } from "./fixtures";
 
 describe("C2PA labeling", () => {
   it("signs a JPEG with AI Content Credentials that read back and validate", async () => {
-    const jpeg = await sharp(await portrait()).jpeg().toBuffer();
-    const { data, manifestLabel } = await labelImage({ image: jpeg, mimeType: "image/jpeg", resultRef: "res_test_123", mode: "reimagine", modelLabel: "mock" });
+    const jpeg = await sharp(await portrait())
+      .jpeg()
+      .toBuffer();
+    const { data, manifestLabel } = await labelImage({
+      image: jpeg,
+      mimeType: "image/jpeg",
+      resultRef: "res_test_123",
+      mode: "reimagine",
+      modelLabel: "mock",
+    });
     expect(manifestLabel).toBeTruthy();
     const report = await readLabel(data, "image/jpeg");
     expect(report.present).toBe(true);
@@ -22,7 +30,14 @@ describe("C2PA labeling", () => {
 
   it("labels composites and marked files, and reports unlabeled files", async () => {
     const marked = await addVisibleMark(await portrait(), "Elsewhere");
-    const { data } = await labelImage({ image: marked, mimeType: "image/jpeg", resultRef: "r2", mode: "exact", modelLabel: "mock", visibleMark: true });
+    const { data } = await labelImage({
+      image: marked,
+      mimeType: "image/jpeg",
+      resultRef: "r2",
+      mode: "exact",
+      modelLabel: "mock",
+      visibleMark: true,
+    });
     const report = await readLabel(data);
     expect(report.present && report.aiGenerated).toBe(true);
     expect(report.errors).toEqual([]);

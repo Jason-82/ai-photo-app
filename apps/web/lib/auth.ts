@@ -18,7 +18,11 @@ if (e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET) {
   socialProviders.google = { clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET };
 }
 if (e.APPLE_CLIENT_ID && e.APPLE_CLIENT_SECRET) {
-  socialProviders.apple = { clientId: e.APPLE_CLIENT_ID, clientSecret: e.APPLE_CLIENT_SECRET, appBundleIdentifier: e.APPLE_APP_BUNDLE_IDENTIFIER };
+  socialProviders.apple = {
+    clientId: e.APPLE_CLIENT_ID,
+    clientSecret: e.APPLE_CLIENT_SECRET,
+    appBundleIdentifier: e.APPLE_APP_BUNDLE_IDENTIFIER,
+  };
 }
 
 export const enabledProviders = { google: Boolean(socialProviders.google), apple: Boolean(socialProviders.apple) };

@@ -6,8 +6,8 @@ import { runMigrations } from "../src/db/migrate";
 import { users } from "../src/db/schema";
 import { seedAll } from "../src/db/seed";
 import { resetEnvCache, rootPath } from "../src/env";
-import { setStorageForTests } from "../src/storage";
 import { completeLiveness, startLiveness } from "../src/pipeline/verification";
+import { setStorageForTests } from "../src/storage";
 import { confirmAge, recordConsents } from "../src/users";
 import { portrait } from "./fixtures";
 

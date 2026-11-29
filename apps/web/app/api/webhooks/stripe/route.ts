@@ -7,7 +7,7 @@ export async function POST(req: NextRequest) {
   const payments = getPayments();
   if (payments.provider !== "stripe") return json({ error: "not configured" }, 404);
   const raw = await req.text();
-  let event;
+  let event: Awaited<ReturnType<typeof payments.parseWebhook>>;
   try {
     event = await payments.parseWebhook(raw, req.headers.get("stripe-signature"));
   } catch (err) {

@@ -21,7 +21,15 @@ const PRICES: Record<string, [number, number]> = {
   "claude-haiku-5-5": [0.1, 0.5],
 };
 
-export function claudeCost(model: string, usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): number {
+export function claudeCost(
+  model: string,
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_input_tokens?: number | null;
+    cache_creation_input_tokens?: number | null;
+  },
+): number {
   const p = PRICES[model];
   if (!p) return 0;
   const cacheRead = usage.cache_read_input_tokens ?? 0;

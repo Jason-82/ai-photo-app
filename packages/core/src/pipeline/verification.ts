@@ -1,10 +1,10 @@
 import { and, eq, ne } from "drizzle-orm";
 import { getFaceService, getLivenessService } from "../checks";
+import { grantCredits } from "../credits/ledger";
 import { getDb } from "../db/client";
 import { flags, users, verifications } from "../db/schema";
 import { env } from "../env";
 import { NotFoundError, UserError } from "../errors";
-import { grantCredits } from "../credits/ledger";
 import { recordEvent } from "../events";
 import { normalizePhoto } from "../images/process";
 import { getStorage, keys } from "../storage";
@@ -56,8 +56,14 @@ export async function completeLiveness(userId: string, sessionId: string) {
 
   const selfie = await normalizePhoto(result.referenceImage, 1600);
   const face = getFaceService();
-  const faces = await tracked(undefined, { provider: face.provider, model: "detect-faces", operation: "detect_faces" }, () => face.detectFaces(selfie.buffer), () => (face.provider === "mock" ? 0 : REKOGNITION_PRICE.image));
-  if (faces.length !== 1) return fail("faces", faces.length ? "Only you should be in the selfie." : "We couldn't see your face clearly. Try again.");
+  const faces = await tracked(
+    undefined,
+    { provider: face.provider, model: "detect-faces", operation: "detect_faces" },
+    () => face.detectFaces(selfie.buffer),
+    () => (face.provider === "mock" ? 0 : REKOGNITION_PRICE.image),
+  );
+  if (faces.length !== 1)
+    return fail("faces", faces.length ? "Only you should be in the selfie." : "We couldn't see your face clearly. Try again.");
   const f = faces[0]!;
 
   // Age backstop for the self-declared 18+ confirmation. Estimates are noisy,
@@ -92,7 +98,14 @@ export async function completeLiveness(userId: string, sessionId: string) {
       })
       .where(eq(verifications.id, v.id));
     if (clearlyMinor || borderline) {
-      await tx.insert(flags).values({ objectType: "verification", objectId: v.id, userId, reason: clearlyMinor ? "possible_minor_blocked" : "possible_minor", source: "auto", details: { ageLow: f.ageLow, ageHigh: f.ageHigh } });
+      await tx.insert(flags).values({
+        objectType: "verification",
+        objectId: v.id,
+        userId,
+        reason: clearlyMinor ? "possible_minor_blocked" : "possible_minor",
+        source: "auto",
+        details: { ageLow: f.ageLow, ageHigh: f.ageHigh },
+      });
     }
     if (clearlyMinor) return;
     const user = await getUser(userId);

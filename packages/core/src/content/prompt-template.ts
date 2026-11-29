@@ -24,7 +24,9 @@ function outfitText(outfit: Outfit, tags: SceneTag[]): string {
     case "keep":
       return "the same clothes as in the reference photos";
     case "beach_casual":
-      return swim ? "beach casual clothes such as a linen shirt, shorts or a sundress (ordinary swimwear is fine)" : "light, casual summer clothes";
+      return swim
+        ? "beach casual clothes such as a linen shirt, shorts or a sundress (ordinary swimwear is fine)"
+        : "light, casual summer clothes";
     case "smart_casual":
       return "smart casual clothes";
     case "formal":
@@ -52,7 +54,12 @@ function companionText(c: CompanionSettings): string {
 
 function placementText(c: CompanionSettings, scene: SceneSpec): string {
   if (c.count <= 0) return scene.placement || "framed naturally";
-  const where = c.placement === "beside" ? "with the companions beside them" : c.placement === "around" ? "with the companions gathered around them" : "with the companions in the background, smaller and farther away";
+  const where =
+    c.placement === "beside"
+      ? "with the companions beside them"
+      : c.placement === "around"
+        ? "with the companions gathered around them"
+        : "with the companions in the background, smaller and farther away";
   return `${scene.placement ? `${scene.placement}, ` : ""}${where}, and the main person has the largest and sharpest face in the frame`;
 }
 
@@ -113,7 +120,9 @@ export function refinePrompt(a: PromptArgs & { refineText: string }): string {
       `Edit the first image: ${a.refineText.trim().replace(/\s+/g, " ")}.`,
       "Keep everything else the same.",
       "The main person must still look exactly like the person in the other reference images: same face, hair, skin tone, body shape and identity.",
-      a.companions.count > 0 ? "Companions stay adults who don't resemble any real or famous person or the main person." : "Don't add other people in the foreground.",
+      a.companions.count > 0
+        ? "Companions stay adults who don't resemble any real or famous person or the main person."
+        : "Don't add other people in the foreground.",
       `Output: photorealistic, ${a.aspect} aspect ratio, ${a.resolution}`,
     ].join("\n"),
   );

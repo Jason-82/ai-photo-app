@@ -24,10 +24,16 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
     <Container wide>
       <PageTitle sub="Your results stay here until you delete them.">Library</PageTitle>
       <div className="mb-4 flex gap-2 text-sm">
-        <Link href="/library" className={cx("rounded-full border px-3 py-1", !fav ? "border-accent bg-accent-soft text-accent" : "border-line")}>
+        <Link
+          href="/library"
+          className={cx("rounded-full border px-3 py-1", !fav ? "border-accent bg-accent-soft text-accent" : "border-line")}
+        >
           All
         </Link>
-        <Link href="/library?favorites=1" className={cx("rounded-full border px-3 py-1", fav ? "border-accent bg-accent-soft text-accent" : "border-line")}>
+        <Link
+          href="/library?favorites=1"
+          className={cx("rounded-full border px-3 py-1", fav ? "border-accent bg-accent-soft text-accent" : "border-line")}
+        >
           Favorites
         </Link>
       </div>
@@ -42,7 +48,9 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
             <Link key={r.id} href={`/results/${r.id}`} className="relative block overflow-hidden rounded-xl border border-line">
               {/* biome-ignore lint/performance/noImgElement: signed private URLs */}
               <img src={r.url} alt="" className="aspect-[4/5] w-full object-cover" loading="lazy" />
-              {r.favorited ? <span className="absolute right-1.5 top-1.5 rounded-full bg-black/55 px-1.5 text-xs text-white">★</span> : null}
+              {r.favorited ? (
+                <span className="absolute right-1.5 top-1.5 rounded-full bg-black/55 px-1.5 text-xs text-white">★</span>
+              ) : null}
             </Link>
           ))}
         </div>

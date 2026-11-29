@@ -1,5 +1,12 @@
 import { env } from "../../env";
-import { estimateCost, type GenerateRequest, type GenerateResult, type ImageModelDriver, type ModelSpec, ProviderBlockedError } from "../types";
+import {
+  estimateCost,
+  type GenerateRequest,
+  type GenerateResult,
+  type ImageModelDriver,
+  type ModelSpec,
+  ProviderBlockedError,
+} from "../types";
 import { postJson } from "./http";
 
 type Part = { text?: string; inlineData?: { mimeType: string; data: string }; inline_data?: { mime_type: string; data: string } };
@@ -9,7 +16,15 @@ type GeminiResponse = {
   responseId?: string;
 };
 
-const BLOCK_REASONS = new Set(["SAFETY", "IMAGE_SAFETY", "PROHIBITED_CONTENT", "IMAGE_PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"]);
+const BLOCK_REASONS = new Set([
+  "SAFETY",
+  "IMAGE_SAFETY",
+  "PROHIBITED_CONTENT",
+  "IMAGE_PROHIBITED_CONTENT",
+  "BLOCKLIST",
+  "SPII",
+  "RECITATION",
+]);
 
 /** Google Gemini API (Nano Banana family): generateContent with image output. */
 export class GeminiDriver implements ImageModelDriver {

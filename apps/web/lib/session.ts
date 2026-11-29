@@ -1,5 +1,5 @@
 import "server-only";
-import { touchActivity, type User, getUser, onboardingStep } from "@app/core/users";
+import { getUser, onboardingStep, touchActivity, type User } from "@app/core/users";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";

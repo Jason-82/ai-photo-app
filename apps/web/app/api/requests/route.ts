@@ -11,5 +11,14 @@ export const POST = route(async (req) => {
 export const GET = route(async (req) => {
   const user = await apiUser(req);
   const rows = await listRecentRequests(user.id);
-  return json({ requests: rows.map((r) => ({ id: r.id, kind: r.kind, status: r.status, createdAt: r.createdAt, scenePreset: r.scenePreset, userText: r.userText })) });
+  return json({
+    requests: rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      status: r.status,
+      createdAt: r.createdAt,
+      scenePreset: r.scenePreset,
+      userText: r.userText,
+    })),
+  });
 });

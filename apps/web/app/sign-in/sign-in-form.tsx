@@ -33,7 +33,15 @@ export function SignInForm({ google, apple }: { google: boolean; apple: boolean 
       <form onSubmit={sendLink} className="space-y-3">
         <div>
           <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+          />
         </div>
         <Button type="submit" block disabled={busy}>
           {busy ? "Sending…" : "Email me a sign-in link"}

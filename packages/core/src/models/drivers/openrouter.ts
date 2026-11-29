@@ -1,5 +1,12 @@
 import { env } from "../../env";
-import { estimateCost, type GenerateRequest, type GenerateResult, type ImageModelDriver, type ModelSpec, ProviderBlockedError } from "../types";
+import {
+  estimateCost,
+  type GenerateRequest,
+  type GenerateResult,
+  type ImageModelDriver,
+  type ModelSpec,
+  ProviderBlockedError,
+} from "../types";
 import { fetchImage, postJson, toDataUri } from "./http";
 
 type ImagesResponse = { id?: string; data?: { b64_json?: string; url?: string; media_type?: string }[]; usage?: { cost?: number } };
@@ -28,18 +35,35 @@ export class OpenRouterDriver implements ImageModelDriver {
       const res = await postJson<ImagesResponse>(
         "openrouter",
         "https://openrouter.ai/api/v1/images",
-        { model: spec.providerModel, prompt: req.prompt, input_references: refs, resolution: req.size.resolution, aspect_ratio: req.size.aspect, n: 1, ...(req.seed !== undefined ? { seed: req.seed } : {}), ...spec.extraBody },
+        {
+          model: spec.providerModel,
+          prompt: req.prompt,
+          input_references: refs,
+          resolution: req.size.resolution,
+          aspect_ratio: req.size.aspect,
+          n: 1,
+          ...(req.seed !== undefined ? { seed: req.seed } : {}),
+          ...spec.extraBody,
+        },
         headers,
         req.signal,
       );
       const out = await Promise.all(
         (res.data ?? []).map(async (d) =>
-          d.b64_json ? { data: Buffer.from(d.b64_json, "base64"), mimeType: d.media_type ?? "image/png" } : d.url ? fetchImage("openrouter", d.url, req.signal) : null,
+          d.b64_json
+            ? { data: Buffer.from(d.b64_json, "base64"), mimeType: d.media_type ?? "image/png" }
+            : d.url
+              ? fetchImage("openrouter", d.url, req.signal)
+              : null,
         ),
       );
       const imgs = out.filter((x): x is { data: Buffer; mimeType: string } => Boolean(x));
       if (!imgs.length) throw new ProviderBlockedError("openrouter", "OpenRouter returned no image");
-      return { images: imgs, costUsd: typeof res.usage?.cost === "number" ? res.usage.cost : estimateCost(spec, { ...req, count: imgs.length }), providerRequestId: res.id };
+      return {
+        images: imgs,
+        costUsd: typeof res.usage?.cost === "number" ? res.usage.cost : estimateCost(spec, { ...req, count: imgs.length }),
+        providerRequestId: res.id,
+      };
     }
 
     const res = await postJson<ChatResponse>(
@@ -58,8 +82,16 @@ export class OpenRouterDriver implements ImageModelDriver {
     );
     const choice = res.choices?.[0];
     const urls = choice?.message?.images?.map((i) => i.image_url.url) ?? [];
-    if (!urls.length) throw new ProviderBlockedError("openrouter", `OpenRouter returned no image (${choice?.message?.refusal ?? choice?.finish_reason ?? "unknown"})`);
+    if (!urls.length)
+      throw new ProviderBlockedError(
+        "openrouter",
+        `OpenRouter returned no image (${choice?.message?.refusal ?? choice?.finish_reason ?? "unknown"})`,
+      );
     const out = await Promise.all(urls.slice(0, req.count).map((u) => fetchImage("openrouter", u, req.signal)));
-    return { images: out, costUsd: typeof res.usage?.cost === "number" ? res.usage.cost : estimateCost(spec, { ...req, count: out.length }), providerRequestId: res.id };
+    return {
+      images: out,
+      costUsd: typeof res.usage?.cost === "number" ? res.usage.cost : estimateCost(spec, { ...req, count: out.length }),
+      providerRequestId: res.id,
+    };
   }
 }

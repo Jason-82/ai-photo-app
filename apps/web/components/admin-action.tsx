@@ -31,7 +31,14 @@ export function AdminAction({
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
         {noteField ? (
-          <Input className="max-w-xs" type={noteField.type ?? "text"} value={note} placeholder={noteField.placeholder} onChange={(e) => setNote(e.target.value)} aria-label={noteField.placeholder} />
+          <Input
+            className="max-w-xs"
+            type={noteField.type ?? "text"}
+            value={note}
+            placeholder={noteField.placeholder}
+            onChange={(e) => setNote(e.target.value)}
+            aria-label={noteField.placeholder}
+          />
         ) : null}
         <Button
           variant={variant}

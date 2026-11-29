@@ -20,5 +20,5 @@ export function setFaceServiceForTests(s: FaceService | undefined): void {
   face = s;
 }
 
-export { MockLivenessService };
 export type { FaceService, LivenessService };
+export { MockLivenessService };

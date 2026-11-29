@@ -1,5 +1,5 @@
-import { currentVerification, hasConsent } from "@app/core/users";
 import { env } from "@app/core/env";
+import { currentVerification, hasConsent } from "@app/core/users";
 import { redirect } from "next/navigation";
 import { OnboardingSteps } from "@/components/steps";
 import { Card, Container, Notice, PageTitle } from "@/components/ui";
@@ -27,7 +27,8 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
       </Card>
       {provider === "mock" ? (
         <Notice className="mt-4">
-          Development mode: there's no real liveness check. Any clear photo of a face works. In production this uses Amazon Rekognition Face Liveness.
+          Development mode: there's no real liveness check. Any clear photo of a face works. In production this uses Amazon Rekognition Face
+          Liveness.
         </Notice>
       ) : null}
     </Container>

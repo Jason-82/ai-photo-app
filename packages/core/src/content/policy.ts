@@ -34,7 +34,10 @@ export function evaluateModeration(labels: ModerationLabel[], opts: PolicyOption
       if (!opts.allowKissing) reasons.add("unsafe:kissing");
       continue;
     }
-    if (/explicit|sexual|sex toy|nudity|nude|intimate|genital|exposed|implied/.test(own) || (/explicit/.test(name) && !/non-explicit/.test(own))) {
+    if (
+      /explicit|sexual|sex toy|nudity|nude|intimate|genital|exposed|implied/.test(own) ||
+      (/explicit/.test(name) && !/non-explicit/.test(own))
+    ) {
       reasons.add("unsafe:nudity");
       continue;
     }

@@ -24,24 +24,28 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <Link href={active ? "/create" : "/"} className="text-[17px] font-semibold tracking-tight">
               {app}
             </Link>
-            <nav className="flex items-center gap-1 text-sm">
+            <nav className="flex items-center gap-0.5 whitespace-nowrap text-sm sm:gap-1">
               {active ? (
                 <>
-                  <Link className="rounded-lg px-3 py-1.5 hover:bg-line/50" href="/create">
+                  <Link className="rounded-lg px-2 py-1.5 hover:bg-line/50 sm:px-3" href="/create">
                     Create
                   </Link>
-                  <Link className="rounded-lg px-3 py-1.5 hover:bg-line/50" href="/library">
+                  <Link className="rounded-lg px-2 py-1.5 hover:bg-line/50 sm:px-3" href="/library">
                     Library
                   </Link>
-                  <Link className="rounded-lg px-3 py-1.5 tabular-nums hover:bg-line/50" href="/credits" aria-label={`${user.credits} credits`}>
+                  <Link
+                    className="rounded-lg px-2 py-1.5 tabular-nums hover:bg-line/50 sm:px-3"
+                    href="/credits"
+                    aria-label={`${user.credits} credits`}
+                  >
                     {user.credits} cr
                   </Link>
-                  <Link className="rounded-lg px-3 py-1.5 hover:bg-line/50" href="/settings" aria-label="Settings">
+                  <Link className="rounded-lg px-2 py-1.5 hover:bg-line/50 sm:px-3" href="/settings" aria-label="Settings">
                     ⚙︎
                   </Link>
                 </>
               ) : user ? (
-                <Link className="rounded-lg px-3 py-1.5 hover:bg-line/50" href="/onboarding">
+                <Link className="rounded-lg px-2 py-1.5 hover:bg-line/50 sm:px-3" href="/onboarding">
                   Finish signing up
                 </Link>
               ) : (
@@ -50,7 +54,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 </Link>
               )}
               {user?.role === "admin" ? (
-                <Link className="rounded-lg px-3 py-1.5 text-accent hover:bg-line/50" href="/admin">
+                <Link className="rounded-lg px-2 py-1.5 text-accent hover:bg-line/50 sm:px-3" href="/admin">
                   Admin
                 </Link>
               ) : null}

@@ -16,14 +16,26 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   return (
     <Container>
       <PageTitle sub="New here? Signing in creates your account.">Sign in</PageTitle>
-      {sp.deleted ? <Notice tone="ok" className="mb-4">Your account is being deleted.</Notice> : null}
-      {sp.error ? <Notice tone="danger" className="mb-4">Sign-in didn't work ({sp.error}). Try again.</Notice> : null}
+      {sp.deleted ? (
+        <Notice tone="ok" className="mb-4">
+          Your account is being deleted.
+        </Notice>
+      ) : null}
+      {sp.error ? (
+        <Notice tone="danger" className="mb-4">
+          Sign-in didn't work ({sp.error}). Try again.
+        </Notice>
+      ) : null}
       <Card>
         <SignInForm google={enabledProviders.google} apple={enabledProviders.apple} />
       </Card>
       {dev ? (
         <Notice className="mt-4">
-          Development mode: sign-in emails go to the <a className="underline" href="/dev/mailbox">dev mailbox</a>.
+          Development mode: sign-in emails go to the{" "}
+          <a className="underline" href="/dev/mailbox">
+            dev mailbox
+          </a>
+          .
         </Notice>
       ) : null}
     </Container>

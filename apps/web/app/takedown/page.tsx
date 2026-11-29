@@ -13,7 +13,11 @@ export default function TakedownPage() {
         <TakedownForm siteKey={env().TURNSTILE_SITE_KEY ?? null} />
       </Card>
       <p className="mt-4 text-sm text-muted">
-        Already sent one? <Link href="/takedown/status" className="underline">Check its status</Link>.
+        Already sent one?{" "}
+        <Link href="/takedown/status" className="underline">
+          Check its status
+        </Link>
+        .
       </p>
     </Container>
   );

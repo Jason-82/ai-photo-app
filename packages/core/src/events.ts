@@ -2,7 +2,12 @@ import { type DbOrTx, getDb } from "./db/client";
 import { auditLog, events } from "./db/schema";
 
 /** Product events behind the gate metrics (downloads, refinements, purchases, feedback). */
-export async function recordEvent(userId: string | null, name: string, props?: Record<string, unknown>, db: DbOrTx = getDb()): Promise<void> {
+export async function recordEvent(
+  userId: string | null,
+  name: string,
+  props?: Record<string, unknown>,
+  db: DbOrTx = getDb(),
+): Promise<void> {
   try {
     await db.insert(events).values({ userId, name, props });
   } catch (err) {

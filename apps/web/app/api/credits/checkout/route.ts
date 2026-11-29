@@ -10,7 +10,10 @@ import { apiUser, json, route } from "@/lib/api";
 export const POST = route(async (req) => {
   const user = await apiUser(req, { allowOnboarding: true });
   const { packId } = z.object({ packId: z.string().max(64) }).parse(await req.json());
-  const [pack] = await getDb().select().from(creditPacks).where(and(eq(creditPacks.id, packId), eq(creditPacks.active, true)));
+  const [pack] = await getDb()
+    .select()
+    .from(creditPacks)
+    .where(and(eq(creditPacks.id, packId), eq(creditPacks.active, true)));
   if (!pack) throw new NotFoundError("That pack isn't available");
   return json(await getPayments().createCheckout({ userId: user.id, email: user.email, pack }));
 });

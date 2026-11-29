@@ -1,7 +1,7 @@
 import { getDb } from "@app/core/db/client";
 import { results, takedownRequests } from "@app/core/db/schema";
-import { getStorage } from "@app/core/storage";
 import { audit } from "@app/core/events";
+import { getStorage } from "@app/core/storage";
 import { eq, inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { AdminAction } from "@/components/admin-action";
@@ -79,16 +79,37 @@ export default async function TakedownDetail({ params }: { params: Promise<{ id:
               <div className="mt-1 truncate text-muted">{r.id.slice(0, 8)}</div>
             </div>
           ))}
-          {matched.length === 0 ? <p className="col-span-full text-sm text-muted">No automatic match. Ask for a copy of the image, or search by user in Users.</p> : null}
+          {matched.length === 0 ? (
+            <p className="col-span-full text-sm text-muted">No automatic match. Ask for a copy of the image, or search by user in Users.</p>
+          ) : null}
         </div>
       </Card>
       {open ? (
         <Card className="space-y-3">
           <div className="font-medium">Resolve</div>
-          <AdminAction endpoint={`/api/admin/takedowns/${t.id}`} body={{ action: "remove", resultIds: t.matchedResultIds }} label="Remove matched images and copies" variant="danger" confirm="Delete these images, their copies and derived refinements, and block their hashes?" noteField={{ name: "note", placeholder: "Note to requester (optional)" }} />
-          <AdminAction endpoint={`/api/admin/takedowns/${t.id}`} body={{ action: "need_info" }} label="Ask for more information" noteField={{ name: "note", placeholder: "What we need" }} />
-          <AdminAction endpoint={`/api/admin/takedowns/${t.id}`} body={{ action: "reject" }} label="Close: no matching image" noteField={{ name: "note", placeholder: "Reason" }} />
-          {t.status === "open" ? <AdminAction endpoint={`/api/admin/takedowns/${t.id}`} body={{ action: "in_review" }} label="Mark in review" variant="ghost" /> : null}
+          <AdminAction
+            endpoint={`/api/admin/takedowns/${t.id}`}
+            body={{ action: "remove", resultIds: t.matchedResultIds }}
+            label="Remove matched images and copies"
+            variant="danger"
+            confirm="Delete these images, their copies and derived refinements, and block their hashes?"
+            noteField={{ name: "note", placeholder: "Note to requester (optional)" }}
+          />
+          <AdminAction
+            endpoint={`/api/admin/takedowns/${t.id}`}
+            body={{ action: "need_info" }}
+            label="Ask for more information"
+            noteField={{ name: "note", placeholder: "What we need" }}
+          />
+          <AdminAction
+            endpoint={`/api/admin/takedowns/${t.id}`}
+            body={{ action: "reject" }}
+            label="Close: no matching image"
+            noteField={{ name: "note", placeholder: "Reason" }}
+          />
+          {t.status === "open" ? (
+            <AdminAction endpoint={`/api/admin/takedowns/${t.id}`} body={{ action: "in_review" }} label="Mark in review" variant="ghost" />
+          ) : null}
         </Card>
       ) : null}
     </div>

@@ -9,7 +9,15 @@ import { BuyButton } from "./buy-button";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Credits" };
 
-const REASONS: Record<string, string> = { trial: "Free trial", purchase: "Purchase", request: "Photo", refine: "Refinement", refund: "Refund", admin_adjust: "Adjustment", chargeback: "Payment refunded" };
+const REASONS: Record<string, string> = {
+  trial: "Free trial",
+  purchase: "Purchase",
+  request: "Photo",
+  refine: "Refinement",
+  refund: "Refund",
+  admin_adjust: "Adjustment",
+  chargeback: "Payment refunded",
+};
 
 export default async function CreditsPage({ searchParams }: { searchParams: Promise<{ purchase?: string }> }) {
   const user = await requireSignedIn();
@@ -21,7 +29,11 @@ export default async function CreditsPage({ searchParams }: { searchParams: Prom
   return (
     <Container>
       <PageTitle sub="One credit makes one photo request (4 results) or one refinement.">Credits</PageTitle>
-      {purchase === "success" ? <Notice tone="ok" className="mb-4">Thanks! Your credits will appear in a moment.</Notice> : null}
+      {purchase === "success" ? (
+        <Notice tone="ok" className="mb-4">
+          Thanks! Your credits will appear in a moment.
+        </Notice>
+      ) : null}
       {purchase === "cancelled" ? <Notice className="mb-4">Checkout cancelled.</Notice> : null}
       <Card className="mb-4 flex items-baseline justify-between">
         <span className="text-muted">Balance</span>
@@ -32,7 +44,8 @@ export default async function CreditsPage({ searchParams }: { searchParams: Prom
           <Card key={p.id} className="flex items-center justify-between gap-3 p-4">
             <div>
               <div className="font-medium">
-                {p.credits} credits {p.badge ? <span className="ml-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent">{p.badge}</span> : null}
+                {p.credits} credits{" "}
+                {p.badge ? <span className="ml-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent">{p.badge}</span> : null}
               </div>
               <div className="text-sm text-muted">
                 ${(p.priceCents / 100).toFixed(2)} · ${(p.priceCents / 100 / p.credits).toFixed(2)} per photo set

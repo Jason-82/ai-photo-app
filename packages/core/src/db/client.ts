@@ -10,7 +10,9 @@ export type DbOrTx = Db | Tx;
 
 type Holder = { pool?: pg.Pool; db?: Db };
 // Survive Next.js dev hot reloads without leaking pools.
-const holder = ((globalThis as unknown as { __appDb?: Holder }).__appDb ??= {});
+const g = globalThis as unknown as { __appDb?: Holder };
+g.__appDb ??= {};
+const holder = g.__appDb;
 
 export function getPool(): pg.Pool {
   if (!holder.pool) {

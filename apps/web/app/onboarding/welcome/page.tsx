@@ -14,7 +14,10 @@ export default async function WelcomePage() {
         <ul className="space-y-2 text-muted">
           <li>• Use clear, well-lit photos where your face is easy to see. Sunglasses and hats make matching harder.</li>
           <li>• One to three photos of you from different angles help the most.</li>
-          <li>• <b className="text-fg">Keep me exact</b> keeps your photo pixel for pixel and builds the scene around you. <b className="text-fg">Reimagine</b> can change your pose and outfit, with more risk it looks less like you.</li>
+          <li>
+            • <b className="text-fg">Keep me exact</b> keeps your photo pixel for pixel and builds the scene around you.{" "}
+            <b className="text-fg">Reimagine</b> can change your pose and outfit, with more risk it looks less like you.
+          </li>
           <li>• Groups of more than four make each face small.</li>
           <li>• Every image is labeled as made with AI. Please don't use them to fool anyone.</li>
         </ul>

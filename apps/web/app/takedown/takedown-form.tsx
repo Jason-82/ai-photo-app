@@ -49,20 +49,34 @@ export function TakedownForm({ siteKey }: { siteKey: string | null }) {
         </Select>
       </div>
       <div>
-        <Label htmlFor="imageRef" hint="(optional)">Where you saw it</Label>
+        <Label htmlFor="imageRef" hint="(optional)">
+          Where you saw it
+        </Label>
         <Input id="imageRef" name="imageRef" placeholder="A link to the post or page" maxLength={2000} />
       </div>
       <div>
-        <Label htmlFor="evidence" hint="(optional but helps us find it)">A copy or screenshot of the image</Label>
+        <Label htmlFor="evidence" hint="(optional but helps us find it)">
+          A copy or screenshot of the image
+        </Label>
         <input id="evidence" name="evidence" type="file" accept="image/*" className="block w-full text-sm" />
       </div>
       <div>
         <Label htmlFor="description">What's wrong</Label>
-        <Textarea id="description" name="description" required minLength={10} maxLength={4000} placeholder="For example: this shows me and I never agreed to it." />
+        <Textarea
+          id="description"
+          name="description"
+          required
+          minLength={10}
+          maxLength={4000}
+          placeholder="For example: this shows me and I never agreed to it."
+        />
       </div>
       <label className="flex items-start gap-3 text-sm">
         <input type="checkbox" name="attest" required className="mt-0.5 size-4 accent-[var(--accent)]" />
-        <span>I believe in good faith that this image was made or shared without the consent of the person shown, and the information here is accurate.</span>
+        <span>
+          I believe in good faith that this image was made or shared without the consent of the person shown, and the information here is
+          accurate.
+        </span>
       </label>
       {siteKey ? (
         <>
@@ -74,7 +88,10 @@ export function TakedownForm({ siteKey }: { siteKey: string | null }) {
       <Button type="submit" block disabled={busy}>
         {busy ? "Sending…" : "Send removal request"}
       </Button>
-      <p className="text-xs text-muted">If the image shows intimate content of a real person, it may also be reportable under the federal TAKE IT DOWN Act. We remove such images and any copies we hold within 48 hours.</p>
+      <p className="text-xs text-muted">
+        If the image shows intimate content of a real person, it may also be reportable under the federal TAKE IT DOWN Act. We remove such
+        images and any copies we hold within 48 hours.
+      </p>
     </form>
   );
 }

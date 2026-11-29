@@ -1,6 +1,6 @@
 import sharp from "sharp";
-import { env } from "../env";
 import type { FaceBox } from "../db/schema";
+import { env } from "../env";
 import { fetchImage, getJson, postJson, sleep, toDataUri } from "../models/drivers/http";
 import { type CallContext, tracked } from "../telemetry";
 
@@ -33,7 +33,11 @@ class MockCutout implements CutoutService {
         <path d="M ${cx - shoulderW / 2} ${height} L ${cx - shoulderW / 2} ${shoulderY + ry * 0.8} Q ${cx - shoulderW / 2} ${shoulderY} ${cx - rx} ${shoulderY} L ${cx + rx} ${shoulderY} Q ${cx + shoulderW / 2} ${shoulderY} ${cx + shoulderW / 2} ${shoulderY + ry * 0.8} L ${cx + shoulderW / 2} ${height} Z" fill="#fff"/>
       </svg>`,
     );
-    return sharp(image).ensureAlpha().composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+    return sharp(image)
+      .ensureAlpha()
+      .composite([{ input: mask, blend: "dest-in" }])
+      .png()
+      .toBuffer();
   }
 }
 

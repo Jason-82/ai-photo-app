@@ -21,8 +21,7 @@ export function placeCutout(
   if (cutout.width * scale > canvas.width * 0.7) scale = (canvas.width * 0.7) / cutout.width;
   const width = Math.round(cutout.width * scale);
   const height = Math.round(cutout.height * scale);
-  const cx =
-    opts.placement === "left" ? canvas.width * 0.36 : opts.placement === "right" ? canvas.width * 0.64 : canvas.width / 2;
+  const cx = opts.placement === "left" ? canvas.width * 0.36 : opts.placement === "right" ? canvas.width * 0.64 : canvas.width / 2;
   const left = Math.round(Math.min(Math.max(0, cx - width / 2), canvas.width - width));
   const top = opts.touchesBottom ? canvas.height - height : Math.round(canvas.height * 0.92 - height);
   return { left, top: Math.max(0, top), width, height };
@@ -67,7 +66,10 @@ export async function editMask(cutoutPng: Buffer, rect: Rect, canvas: { width: n
       if ((rgba[(y * rect.width + x) * 4 + 3] ?? 0) >= 128) mask[cy * canvas.width + cx] = 0;
     }
   }
-  return sharp(mask, { raw: { width: canvas.width, height: canvas.height, channels: 1 } }).toColourspace("b-w").png().toBuffer();
+  return sharp(mask, { raw: { width: canvas.width, height: canvas.height, channels: 1 } })
+    .toColourspace("b-w")
+    .png()
+    .toBuffer();
 }
 
 /** Any mask image as exactly width*height single-channel bytes (white = editable). */
@@ -90,10 +92,15 @@ export async function pasteBack(generatedPng: Buffer, cutoutPng: Buffer, rect: R
   const n = rect.width * rect.height;
   const alpha = Buffer.alloc(n);
   for (let i = 0; i < n; i++) alpha[i] = rgba[i * 4 + 3] ?? 0;
-  const soft = await sharp(alpha, { raw: { width: rect.width, height: rect.height, channels: 1 } }).blur(Math.max(0.3, featherPx)).raw().toBuffer();
+  const soft = await sharp(alpha, { raw: { width: rect.width, height: rect.height, channels: 1 } })
+    .blur(Math.max(0.3, featherPx))
+    .raw()
+    .toBuffer();
   // Feathering may only shrink the person's alpha, never spread it into the background.
   for (let i = 0; i < n; i++) rgba[i * 4 + 3] = Math.min(alpha[i]!, soft[i] ?? 0);
-  const layer = await sharp(rgba, { raw: { width: rect.width, height: rect.height, channels: 4 } }).png().toBuffer();
+  const layer = await sharp(rgba, { raw: { width: rect.width, height: rect.height, channels: 4 } })
+    .png()
+    .toBuffer();
   return sharp(generatedPng)
     .resize(width, height)
     .composite([{ input: layer, left: rect.left, top: rect.top }])
@@ -176,7 +183,7 @@ export async function colorMatchCutout(cutoutPng: Buffer, scenePng: Buffer, stre
     for (let k = 0; k < 3; k++) {
       // Lightness moves less than color so faces don't wash out.
       const s = k === 0 ? strength * 0.5 : strength;
-      const target = ((lab[k]! - src.mean[k]!) * (ref.std[k]! / src.std[k]!)) + ref.mean[k]!;
+      const target = (lab[k]! - src.mean[k]!) * (ref.std[k]! / src.std[k]!) + ref.mean[k]!;
       lab[k] = lab[k]! + (target - lab[k]!) * s;
     }
     const [r, g, b] = labToRgb(lab[0], lab[1], lab[2]);
@@ -184,7 +191,9 @@ export async function colorMatchCutout(cutoutPng: Buffer, scenePng: Buffer, stre
     out[i + 1] = g;
     out[i + 2] = b;
   }
-  return sharp(out, { raw: { width: cut.info.width, height: cut.info.height, channels: 4 } }).png().toBuffer();
+  return sharp(out, { raw: { width: cut.info.width, height: cut.info.height, channels: 4 } })
+    .png()
+    .toBuffer();
 }
 
 /** Bounding box of the opaque area of an RGBA image, as fractions. */
@@ -242,6 +251,12 @@ export async function pasteBackFace(harmonizedPng: Buffer, cutoutPng: Buffer, re
   const ellipse = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${region.width}" height="${region.height}"><defs><radialGradient id="g"><stop offset="0.7" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><ellipse cx="${region.width / 2}" cy="${region.height / 2}" rx="${region.width / 2}" ry="${region.height / 2}" fill="url(#g)"/></svg>`,
   );
-  const faceLayer = await sharp(matched).composite([{ input: ellipse, blend: "dest-in" }]).png().toBuffer();
-  return sharp(harmonizedPng).composite([{ input: faceLayer, left: canvasRegion.left, top: canvasRegion.top }]).png().toBuffer();
+  const faceLayer = await sharp(matched)
+    .composite([{ input: ellipse, blend: "dest-in" }])
+    .png()
+    .toBuffer();
+  return sharp(harmonizedPng)
+    .composite([{ input: faceLayer, left: canvasRegion.left, top: canvasRegion.top }])
+    .png()
+    .toBuffer();
 }

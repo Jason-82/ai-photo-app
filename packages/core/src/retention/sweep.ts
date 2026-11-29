@@ -21,7 +21,13 @@ export async function sweepTemporary(now = new Date()): Promise<{ candidates: nu
   const expiredCands = await db
     .select({ id: candidates.id, imageKey: candidates.imageKey, rawKey: candidates.rawKey })
     .from(candidates)
-    .where(and(lt(candidates.createdAt, cutoff), isNull(candidates.imagesPurgedAt), or(isNotNull(candidates.imageKey), isNotNull(candidates.rawKey))))
+    .where(
+      and(
+        lt(candidates.createdAt, cutoff),
+        isNull(candidates.imagesPurgedAt),
+        or(isNotNull(candidates.imageKey), isNotNull(candidates.rawKey)),
+      ),
+    )
     .limit(2000);
   for (const c of expiredCands) {
     for (const k of [c.imageKey, c.rawKey]) if (k) await storage.delete(k);
@@ -30,7 +36,12 @@ export async function sweepTemporary(now = new Date()): Promise<{ candidates: nu
     await db
       .update(candidates)
       .set({ imageKey: null, rawKey: null, imagesPurgedAt: now })
-      .where(inArray(candidates.id, expiredCands.map((c) => c.id)));
+      .where(
+        inArray(
+          candidates.id,
+          expiredCands.map((c) => c.id),
+        ),
+      );
   }
   const rejected = await db
     .select({ id: uploads.id, userId: uploads.userId })
@@ -38,7 +49,13 @@ export async function sweepTemporary(now = new Date()): Promise<{ candidates: nu
     .where(and(eq(uploads.status, "rejected"), lt(uploads.expiresAt, now)))
     .limit(2000);
   for (const u of rejected) await storage.deletePrefix(keys.uploadPrefix(u.userId, u.id));
-  if (rejected.length) await db.delete(uploads).where(inArray(uploads.id, rejected.map((u) => u.id)));
+  if (rejected.length)
+    await db.delete(uploads).where(
+      inArray(
+        uploads.id,
+        rejected.map((u) => u.id),
+      ),
+    );
   await db.delete(devMailbox).where(lt(devMailbox.createdAt, new Date(now.getTime() - 7 * 86400_000)));
   return { candidates: expiredCands.length, uploads: rejected.length };
 }
@@ -78,7 +95,10 @@ export async function sweepInactive(now = new Date()): Promise<number> {
     // Similarity scores are derived from face scans; clear them with the selfie.
     await db.execute(sql`update ${candidates} set likeness_score = null, clone_max_score = null
       where request_id in (select id from ${requests} where user_id = ${u.id})`);
-    await db.update(users).set({ status: "onboarding" }).where(and(eq(users.id, u.id), eq(users.status, "active")));
+    await db
+      .update(users)
+      .set({ status: "onboarding" })
+      .where(and(eq(users.id, u.id), eq(users.status, "active")));
     await recordEvent(u.id, "face_data_expired", {});
     affected++;
   }
@@ -94,7 +114,13 @@ export async function sweepTakedowns(now = new Date()): Promise<number> {
     .from(takedownRequests)
     .where(and(isNotNull(takedownRequests.resolvedAt), lt(takedownRequests.resolvedAt, cutoff)));
   for (const t of old) if (t.evidenceKey) await getStorage().delete(t.evidenceKey);
-  if (old.length) await db.delete(takedownRequests).where(inArray(takedownRequests.id, old.map((t) => t.id)));
+  if (old.length)
+    await db.delete(takedownRequests).where(
+      inArray(
+        takedownRequests.id,
+        old.map((t) => t.id),
+      ),
+    );
   return old.length;
 }
 

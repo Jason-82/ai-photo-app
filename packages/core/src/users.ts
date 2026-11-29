@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { BIOMETRIC_CONSENT_VERSION, biometricConsentText, sha256, TERMS_VERSION, termsSummaryText } from "./content/consent";
 import { getDb } from "./db/client";
-import { consents, type ConsentType, users, verifications } from "./db/schema";
-import { BIOMETRIC_CONSENT_VERSION, TERMS_VERSION, biometricConsentText, sha256, termsSummaryText } from "./content/consent";
+import { type ConsentType, consents, users, verifications } from "./db/schema";
 import { env } from "./env";
 import { ForbiddenError, NotFoundError, UserError } from "./errors";
 
@@ -76,11 +76,14 @@ export async function touchActivity(userId: string): Promise<void> {
 }
 
 export function assertActive(user: User): void {
-  if (user.status === "suspended" || user.status === "banned") throw new ForbiddenError("Your account is suspended. Contact support if you think this is a mistake.");
+  if (user.status === "suspended" || user.status === "banned")
+    throw new ForbiddenError("Your account is suspended. Contact support if you think this is a mistake.");
   if (user.status === "deleting") throw new ForbiddenError("This account is being deleted.");
   if (user.status !== "active") throw new UserError("onboarding_incomplete", "Finish signing up first.", 409);
 }
 
 export function isAdminEmail(email: string): boolean {
-  return env().ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(email.toLowerCase());
+  return env()
+    .ADMIN_EMAILS.map((e) => e.toLowerCase())
+    .includes(email.toLowerCase());
 }

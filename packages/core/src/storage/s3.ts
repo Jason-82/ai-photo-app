@@ -66,9 +66,7 @@ export class S3Storage implements Storage {
     let token: string | undefined;
     let count = 0;
     do {
-      const page = await this.client.send(
-        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }),
-      );
+      const page = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }));
       const objects = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []));
       if (objects.length) {
         await this.client.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: objects } }));
@@ -83,9 +81,7 @@ export class S3Storage implements Storage {
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: key,
-      ResponseContentDisposition: opts.downloadName
-        ? `attachment; filename="${opts.downloadName.replace(/"/g, "")}"`
-        : undefined,
+      ResponseContentDisposition: opts.downloadName ? `attachment; filename="${opts.downloadName.replace(/"/g, "")}"` : undefined,
     });
     return getSignedUrl(this.client, command, { expiresIn: opts.expiresInSeconds ?? env().SIGNED_URL_TTL_SECONDS });
   }

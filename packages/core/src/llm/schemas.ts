@@ -1,7 +1,17 @@
 import { z } from "zod";
 import { ALL_SCENE_TAGS } from "../content/presets";
 
-export const REFUSAL_CATEGORIES = ["sexual", "minors", "real_person", "violence", "hate", "drugs", "official_or_evidence", "deception", "other"] as const;
+export const REFUSAL_CATEGORIES = [
+  "sexual",
+  "minors",
+  "real_person",
+  "violence",
+  "hate",
+  "drugs",
+  "official_or_evidence",
+  "deception",
+  "other",
+] as const;
 
 export const SceneWriterSchema = z.object({
   decision: z.enum(["allow", "refuse"]),

@@ -14,6 +14,7 @@ export function MarkToggle({ initial }: { initial: boolean }) {
       <input
         type="checkbox"
         role="switch"
+        aria-checked={on}
         className="size-5 accent-[var(--accent)]"
         checked={on}
         onChange={async (e) => {
@@ -44,7 +45,12 @@ export function DeleteAccount() {
         }
       }}
     >
-      <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type DELETE to confirm" aria-label="Type DELETE to confirm" />
+      <Input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Type DELETE to confirm"
+        aria-label="Type DELETE to confirm"
+      />
       <Button type="submit" variant="danger" disabled={text !== "DELETE"}>
         Delete my account and data
       </Button>

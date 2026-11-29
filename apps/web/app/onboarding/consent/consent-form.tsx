@@ -29,14 +29,21 @@ export function ConsentForm({ version }: { version: string }) {
     <div className="space-y-4">
       <label className="flex items-start gap-3 text-[15px]">
         <input type="checkbox" className="mt-1 size-4 accent-[var(--accent)]" checked={bio} onChange={(e) => setBio(e.target.checked)} />
-        <span>
-          I consent to the collection and use of my face geometry as described above (notice version {version}).
-        </span>
+        <span>I consent to the collection and use of my face geometry as described above (notice version {version}).</span>
       </label>
       <label className="flex items-start gap-3 text-[15px]">
-        <input type="checkbox" className="mt-1 size-4 accent-[var(--accent)]" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
+        <input
+          type="checkbox"
+          className="mt-1 size-4 accent-[var(--accent)]"
+          checked={terms}
+          onChange={(e) => setTerms(e.target.checked)}
+        />
         <span>
-          I agree to the <a className="underline" href="/legal/terms" target="_blank">Terms</a> and will only upload photos of myself.
+          I agree to the{" "}
+          <a className="underline" href="/legal/terms" target="_blank" rel="noopener">
+            Terms
+          </a>{" "}
+          and will only upload photos of myself.
         </span>
       </label>
       {error ? <Notice tone="danger">{error}</Notice> : null}

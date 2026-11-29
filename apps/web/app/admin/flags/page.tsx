@@ -11,11 +11,16 @@ export default async function FlagQueue({ searchParams }: { searchParams: Promis
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">Flagged images</h1>
       <p className="text-sm text-muted">
-        Automatic flags (failed safety checks, refused prompts, possible minors at signup), user reports and takedown removals. Images of failed candidates are deleted after 24 hours, so review promptly. Every image view is audit-logged.
+        Automatic flags (failed safety checks, refused prompts, possible minors at signup), user reports and takedown removals. Images of
+        failed candidates are deleted after 24 hours, so review promptly. Every image view is audit-logged.
       </p>
       <div className="flex gap-1.5 text-sm">
         {(["open", "actioned", "cleared"] as const).map((s) => (
-          <Link key={s} href={`/admin/flags?status=${s}`} className={cx("rounded-full border px-3 py-1", s === status ? "border-accent bg-accent-soft text-accent" : "border-line")}>
+          <Link
+            key={s}
+            href={`/admin/flags?status=${s}`}
+            className={cx("rounded-full border px-3 py-1", s === status ? "border-accent bg-accent-soft text-accent" : "border-line")}
+          >
             {s}
           </Link>
         ))}

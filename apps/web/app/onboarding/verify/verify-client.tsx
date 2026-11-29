@@ -63,7 +63,14 @@ export function VerifyClient({ provider }: { provider: "mock" | "rekognition" })
           <Spinner /> Checking your selfie…
         </div>
       ) : provider === "rekognition" ? (
-        <RekognitionLiveness session={session} onDone={() => complete(session.sessionId)} onError={(m) => { setError(m); void start(); }} />
+        <RekognitionLiveness
+          session={session}
+          onDone={() => complete(session.sessionId)}
+          onError={(m) => {
+            setError(m);
+            void start();
+          }}
+        />
       ) : (
         <MockCapture sessionId={session.sessionId} onCaptured={() => complete(session.sessionId)} onError={setError} />
       )}
@@ -84,13 +91,15 @@ function MockCapture({ sessionId, onCaptured, onError }: { sessionId: string; on
         stream = s;
         if (video.current) {
           video.current.srcObject = s;
-          void video.current.play();
+          video.current.play().catch(() => {});
         }
         setCamera("on");
       })
       .catch(() => setCamera("off"));
     if (!navigator.mediaDevices) setCamera("off");
-    return () => stream?.getTracks().forEach((t) => t.stop());
+    return () => {
+      for (const t of stream?.getTracks() ?? []) t.stop();
+    };
   }, []);
 
   async function send(blob: Blob) {
@@ -129,7 +138,13 @@ function MockCapture({ sessionId, onCaptured, onError }: { sessionId: string; on
       )}
       <label className="block text-center text-sm text-muted">
         <span className="underline">Or choose a photo</span>
-        <input data-testid="selfie-file" type="file" accept="image/*" className="sr-only" onChange={(e) => e.target.files?.[0] && send(e.target.files[0])} />
+        <input
+          data-testid="selfie-file"
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          onChange={(e) => e.target.files?.[0] && send(e.target.files[0])}
+        />
       </label>
     </div>
   );

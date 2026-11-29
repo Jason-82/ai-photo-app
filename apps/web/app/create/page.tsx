@@ -1,4 +1,11 @@
-import { COMPANION_AGES, COMPANION_BACKGROUNDS, COMPANION_GENDERS, COMPANION_MOODS, MAX_COMPANIONS, OUTFITS } from "@app/core/content/prompt-template";
+import {
+  COMPANION_AGES,
+  COMPANION_BACKGROUNDS,
+  COMPANION_GENDERS,
+  COMPANION_MOODS,
+  MAX_COMPANIONS,
+  OUTFITS,
+} from "@app/core/content/prompt-template";
 import { getDb } from "@app/core/db/client";
 import { presets } from "@app/core/db/schema";
 import { env } from "@app/core/env";
@@ -20,7 +27,12 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
   ]);
   const storage = getStorage();
   const uploads = await Promise.all(
-    ups.map(async (u) => ({ id: u.id, cutoutStatus: u.cutoutStatus, otherFaces: u.otherFaceCount, url: await storage.signedUrl(u.referenceKey ?? u.imageKey) })),
+    ups.map(async (u) => ({
+      id: u.id,
+      cutoutStatus: u.cutoutStatus,
+      otherFaces: u.otherFaceCount,
+      url: await storage.signedUrl(u.referenceKey ?? u.imageKey),
+    })),
   );
   return (
     <Container>

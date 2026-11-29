@@ -10,7 +10,13 @@ export const GET = route(async (req) => {
   const storage = getStorage();
   return json({
     uploads: await Promise.all(
-      rows.map(async (u) => ({ id: u.id, createdAt: u.createdAt, cutoutStatus: u.cutoutStatus, otherFaces: u.otherFaceCount, url: await storage.signedUrl(u.referenceKey ?? u.imageKey) })),
+      rows.map(async (u) => ({
+        id: u.id,
+        createdAt: u.createdAt,
+        cutoutStatus: u.cutoutStatus,
+        otherFaces: u.otherFaceCount,
+        url: await storage.signedUrl(u.referenceKey ?? u.imageKey),
+      })),
     ),
   });
 });
@@ -25,7 +31,14 @@ export const POST = route(async (req) => {
     {
       accepted,
       message,
-      upload: accepted ? { id: upload.id, cutoutStatus: upload.cutoutStatus, otherFaces: upload.otherFaceCount, url: await getStorage().signedUrl(upload.referenceKey ?? upload.imageKey) } : null,
+      upload: accepted
+        ? {
+            id: upload.id,
+            cutoutStatus: upload.cutoutStatus,
+            otherFaces: upload.otherFaceCount,
+            url: await getStorage().signedUrl(upload.referenceKey ?? upload.imageKey),
+          }
+        : null,
     },
     accepted ? 201 : 422,
   );

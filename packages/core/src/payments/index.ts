@@ -1,10 +1,10 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import Stripe from "stripe";
-import { getDb } from "../db/client";
-import { creditLedger, creditPacks, flags, stripeEvents, users } from "../db/schema";
-import { env } from "../env";
 import { grantCredits } from "../credits/ledger";
+import { getDb } from "../db/client";
+import { creditLedger, type creditPacks, flags, stripeEvents, users } from "../db/schema";
+import { env } from "../env";
 import { recordEvent } from "../events";
 
 export type CreditPack = typeof creditPacks.$inferSelect;
@@ -31,7 +31,14 @@ class StripePayments implements PaymentsService {
       line_items: [
         pack.stripePriceId
           ? { price: pack.stripePriceId, quantity: 1 }
-          : { price_data: { currency: pack.currency, unit_amount: pack.priceCents, product_data: { name: `${pack.credits} credits (${pack.name})` } }, quantity: 1 },
+          : {
+              price_data: {
+                currency: pack.currency,
+                unit_amount: pack.priceCents,
+                product_data: { name: `${pack.credits} credits (${pack.name})` },
+              },
+              quantity: 1,
+            },
       ],
       client_reference_id: userId,
       customer_email: email,
@@ -118,7 +125,11 @@ export async function applyPaymentEvent(ev: PaymentEvent): Promise<"applied" | "
     if (!inserted.length) return "duplicate";
     if (ev.kind === "paid") {
       if (!ev.userId || ev.credits <= 0) throw new Error(`Payment ${ev.paymentId} has no user or credits in metadata`);
-      const dupe = await tx.select({ id: creditLedger.id }).from(creditLedger).where(eq(creditLedger.stripePaymentId, ev.paymentId)).limit(1);
+      const dupe = await tx
+        .select({ id: creditLedger.id })
+        .from(creditLedger)
+        .where(eq(creditLedger.stripePaymentId, ev.paymentId))
+        .limit(1);
       if (dupe.length) return "duplicate";
       await grantCredits(tx, ev.userId, ev.credits, "purchase", { stripePaymentId: ev.paymentId, note: `pack ${ev.packId}` });
       await recordEvent(ev.userId, "credits_purchased", { packId: ev.packId, credits: ev.credits, amountCents: ev.amountCents }, tx);
@@ -134,11 +145,29 @@ export async function applyPaymentEvent(ev: PaymentEvent): Promise<"applied" | "
     const [u] = await tx.select({ credits: users.credits }).from(users).where(eq(users.id, purchase.userId));
     const take = Math.min(purchase.delta, u?.credits ?? 0);
     if (take > 0) {
-      const [row] = await tx.update(users).set({ credits: sql`${users.credits} - ${take}` }).where(eq(users.id, purchase.userId)).returning({ credits: users.credits });
-      await tx.insert(creditLedger).values({ userId: purchase.userId, delta: -take, balanceAfter: row?.credits ?? 0, reason: "chargeback", stripePaymentId: `${ev.paymentId}:refund`, note: "payment refunded" });
+      const [row] = await tx
+        .update(users)
+        .set({ credits: sql`${users.credits} - ${take}` })
+        .where(eq(users.id, purchase.userId))
+        .returning({ credits: users.credits });
+      await tx.insert(creditLedger).values({
+        userId: purchase.userId,
+        delta: -take,
+        balanceAfter: row?.credits ?? 0,
+        reason: "chargeback",
+        stripePaymentId: `${ev.paymentId}:refund`,
+        note: "payment refunded",
+      });
     }
     if (take < purchase.delta) {
-      await tx.insert(flags).values({ objectType: "request", objectId: purchase.id, userId: purchase.userId, reason: "refund_after_spend", source: "auto", details: { paymentId: ev.paymentId, unrecovered: purchase.delta - take } });
+      await tx.insert(flags).values({
+        objectType: "request",
+        objectId: purchase.id,
+        userId: purchase.userId,
+        reason: "refund_after_spend",
+        source: "auto",
+        details: { paymentId: ev.paymentId, unrecovered: purchase.delta - take },
+      });
     }
     return "applied";
   });

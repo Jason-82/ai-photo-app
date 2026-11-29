@@ -11,7 +11,10 @@ export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requireSignedIn();
-  const [ver, cons] = await Promise.all([currentVerification(user.id), getDb().select().from(consents).where(eq(consents.userId, user.id)).orderBy(desc(consents.acceptedAt))]);
+  const [ver, cons] = await Promise.all([
+    currentVerification(user.id),
+    getDb().select().from(consents).where(eq(consents.userId, user.id)).orderBy(desc(consents.acceptedAt)),
+  ]);
   return (
     <Container>
       <PageTitle sub={user.email}>Settings</PageTitle>
@@ -19,12 +22,15 @@ export default async function SettingsPage() {
         <Card className="space-y-2">
           <h2 className="font-semibold">Downloads</h2>
           <MarkToggle initial={user.visibleMarkDefault} />
-          <p className="text-xs text-muted">Content Credentials saying the image was made with AI are always embedded, whatever you choose here.</p>
+          <p className="text-xs text-muted">
+            Content Credentials saying the image was made with AI are always embedded, whatever you choose here.
+          </p>
         </Card>
         <Card className="space-y-2">
           <h2 className="font-semibold">Selfie check</h2>
           <p className="text-sm text-muted">
-            {ver?.verifiedAt ? `Verified ${ver.verifiedAt.toLocaleDateString()}.` : "Not verified."} Redo it if your appearance has changed and your photos stop matching.
+            {ver?.verifiedAt ? `Verified ${ver.verifiedAt.toLocaleDateString()}.` : "Not verified."} Redo it if your appearance has changed
+            and your photos stop matching.
           </p>
           <ButtonLink variant="secondary" href="/onboarding/verify?again=1">
             Redo selfie check
@@ -36,7 +42,8 @@ export default async function SettingsPage() {
           <ul className="text-sm">
             {cons.map((c) => (
               <li key={c.id}>
-                {c.type === "biometric" ? "Face-data consent" : c.type === "terms" ? "Terms" : c.type} · version {c.textVersion} · {c.acceptedAt.toLocaleString()}
+                {c.type === "biometric" ? "Face-data consent" : c.type === "terms" ? "Terms" : c.type} · version {c.textVersion} ·{" "}
+                {c.acceptedAt.toLocaleString()}
               </li>
             ))}
           </ul>
@@ -44,12 +51,18 @@ export default async function SettingsPage() {
             Download a copy of my data
           </a>
           <p className="text-xs text-muted">
-            Your selfie and face data are deleted after 12 months without activity. See the <a className="underline" href="/legal/biometric-policy">biometric data policy</a>.
+            Your selfie and face data are deleted after 12 months without activity. See the{" "}
+            <a className="underline" href="/legal/biometric-policy">
+              biometric data policy
+            </a>
+            .
           </p>
         </Card>
         <Card className="space-y-3">
           <h2 className="font-semibold text-danger">Delete account</h2>
-          <p className="text-sm text-muted">Deletes your selfie, uploads and every result. This can't be undone. Backups rotate out within 35 days.</p>
+          <p className="text-sm text-muted">
+            Deletes your selfie, uploads and every result. This can't be undone. Backups rotate out within 35 days.
+          </p>
           <DeleteAccount />
         </Card>
         <SignOutButton />

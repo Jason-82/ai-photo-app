@@ -5,7 +5,17 @@ import { useState } from "react";
 import { Button, ButtonLink, Card, Notice } from "@/components/ui";
 import { api } from "@/lib/client";
 
-export function ResultActions({ id, favorited, markDefault, requestId }: { id: string; favorited: boolean; markDefault: boolean; requestId: string }) {
+export function ResultActions({
+  id,
+  favorited,
+  markDefault,
+  requestId,
+}: {
+  id: string;
+  favorited: boolean;
+  markDefault: boolean;
+  requestId: string;
+}) {
   const router = useRouter();
   const [fav, setFav] = useState(favorited);
   const [mark, setMark] = useState(markDefault);

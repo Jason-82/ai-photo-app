@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { env } from "../env";
 import type { FaceBox } from "../db/schema";
+import { env } from "../env";
 import { readMockTruth } from "../images/markers";
 import { getStorage } from "../storage";
-import type { CelebrityHit, CompareResult, DetectedFace, FaceService, LivenessResult, LivenessService, LivenessSession, ModerationLabel } from "./types";
+import type {
+  CelebrityHit,
+  CompareResult,
+  DetectedFace,
+  FaceService,
+  LivenessResult,
+  LivenessService,
+  LivenessSession,
+  ModerationLabel,
+} from "./types";
 
 /** Where the mock scenes put faces: the subject in the middle, companions alongside. */
 const SUBJECT_FACE: FaceBox = { left: 0.43, top: 0.3, width: 0.14, height: 0.12 };
@@ -24,7 +33,8 @@ export class MockFaceService implements FaceService {
 
   async detectFaces(image: Buffer): Promise<DetectedFace[]> {
     const truth = await readMockTruth(image);
-    if (truth === "other_person" || truth === null) return [{ box: SUBJECT_FACE, confidence: 99.9, ageLow: 26, ageHigh: 34, sharpness: 80 }];
+    if (truth === "other_person" || truth === null)
+      return [{ box: SUBJECT_FACE, confidence: 99.9, ageLow: 26, ageHigh: 34, sharpness: 80 }];
     const faces: DetectedFace[] = [{ box: SUBJECT_FACE, confidence: 99.9, ageLow: 26, ageHigh: 34, sharpness: 80 }];
     for (let i = 0; i < truth.companions + (truth.extraPerson ? 1 : 0); i++) {
       const minor = truth.minor && i === 0;

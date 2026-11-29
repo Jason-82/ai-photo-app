@@ -42,8 +42,7 @@ export const keys = {
   uploadOriginal: (userId: string, uploadId: string) => `users/${userId}/uploads/${uploadId}/original.jpg`,
   uploadReference: (userId: string, uploadId: string) => `users/${userId}/uploads/${uploadId}/reference.jpg`,
   uploadCutout: (userId: string, uploadId: string) => `users/${userId}/uploads/${uploadId}/cutout.png`,
-  candidate: (userId: string, requestId: string, candidateId: string) =>
-    `users/${userId}/candidates/${requestId}/${candidateId}.png`,
+  candidate: (userId: string, requestId: string, candidateId: string) => `users/${userId}/candidates/${requestId}/${candidateId}.png`,
   candidateRaw: (userId: string, requestId: string, candidateId: string, ext: string) =>
     `users/${userId}/candidates/${requestId}/${candidateId}.raw.${ext}`,
   resultFull: (userId: string, resultId: string) => `users/${userId}/results/${resultId}/full.jpg`,

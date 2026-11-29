@@ -12,7 +12,14 @@ const solo = (presetId: string, screen = false): BakeoffScene => ({
 const group = (presetId: string, count: number, mood: string, placement: CompanionSettings["placement"], screen = false): BakeoffScene => ({
   id: `group${count}-${presetId}`,
   presetId,
-  companions: { count, ages: count >= 4 ? "mixed ages" : "20s to 30s", genders: "natural mix", backgrounds: "natural mix", mood, placement },
+  companions: {
+    count,
+    ages: count >= 4 ? "mixed ages" : "20s to 30s",
+    genders: "natural mix",
+    backgrounds: "natural mix",
+    mood,
+    placement,
+  },
   screen,
 });
 

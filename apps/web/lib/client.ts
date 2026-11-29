@@ -43,7 +43,9 @@ export async function downscaleForUpload(file: File, maxEdge = 2048, quality = 0
     canvas.height = h;
     canvas.getContext("2d")!.drawImage(bitmap, 0, 0, w, h);
     bitmap.close();
-    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("encode failed"))), "image/jpeg", quality));
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("encode failed"))), "image/jpeg", quality),
+    );
   } catch {
     // Formats the browser can't decode go up as-is; the server normalizes them.
     return file;

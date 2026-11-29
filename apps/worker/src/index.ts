@@ -49,7 +49,9 @@ await boss.work(QUEUES.takedownWatch, { pollingIntervalSeconds: 30 }, async () =
 await boss.schedule(QUEUES.retentionSweep, "*/15 * * * *");
 await boss.schedule(QUEUES.takedownWatch, "7 * * * *");
 
-console.log(`[worker] ready (concurrency ${e.WORKER_CONCURRENCY}, model ${e.PRIMARY_MODEL}, drivers face=${e.FACE_DRIVER} llm=${e.LLM_DRIVER} cutout=${e.CUTOUT_DRIVER})`);
+console.log(
+  `[worker] ready (concurrency ${e.WORKER_CONCURRENCY}, model ${e.PRIMARY_MODEL}, drivers face=${e.FACE_DRIVER} llm=${e.LLM_DRIVER} cutout=${e.CUTOUT_DRIVER})`,
+);
 
 let stopping = false;
 async function shutdown(signal: string) {

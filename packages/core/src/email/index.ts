@@ -46,7 +46,10 @@ export const templates = {
     return {
       subject: `Your ${app} sign-in link`,
       text: `Sign in to ${app}:\n${url}\n\nThis link expires in 15 minutes. If you didn't ask for it, ignore this email.`,
-      html: layout(`Sign in to ${app}`, `<p><a href="${esc(url)}" style="background:#111;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Sign in</a></p><p style="color:#666">This link expires in 15 minutes. If you didn't ask for it, ignore this email.</p>`),
+      html: layout(
+        `Sign in to ${app}`,
+        `<p><a href="${esc(url)}" style="background:#111;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Sign in</a></p><p style="color:#666">This link expires in 15 minutes. If you didn't ask for it, ignore this email.</p>`,
+      ),
     };
   },
   takedownReceived(number: string, dueAt: Date): Omit<Email, "to"> {
@@ -54,7 +57,10 @@ export const templates = {
     return {
       subject: `We received your removal request ${number}`,
       text: `Your request number is ${number}. We review every request and act within 48 hours (by ${due}). We'll email you the outcome.`,
-      html: layout("We received your removal request", `<p>Your request number is <b>${esc(number)}</b>.</p><p>We review every request and act within 48 hours (by ${esc(due)}). We'll email you the outcome.</p>`),
+      html: layout(
+        "We received your removal request",
+        `<p>Your request number is <b>${esc(number)}</b>.</p><p>We review every request and act within 48 hours (by ${esc(due)}). We'll email you the outcome.</p>`,
+      ),
     };
   },
   takedownOutcome(number: string, outcome: "removed" | "rejected" | "need_info", note?: string | null): Omit<Email, "to"> {

@@ -7,7 +7,19 @@ import { api } from "@/lib/client";
 
 const TAGS = ["beach", "pool", "water", "snow", "mountain", "city", "night", "indoor", "nature", "desert", "boat"];
 
-type Preset = { id: string; name: string; description: string; scene: string; timeOfDay: string; lighting: string; cameraStyle: string; tags: string[]; gradient: string[]; sortOrder: number; active: boolean };
+type Preset = {
+  id: string;
+  name: string;
+  description: string;
+  scene: string;
+  timeOfDay: string;
+  lighting: string;
+  cameraStyle: string;
+  tags: string[];
+  gradient: string[];
+  sortOrder: number;
+  active: boolean;
+};
 
 function useSave(endpoint: string) {
   const router = useRouter();
@@ -32,12 +44,28 @@ function useSave(endpoint: string) {
 export function PresetEditor({ preset }: { preset: Preset | null }) {
   const [open, setOpen] = useState(false);
   const [p, setP] = useState<Preset>(
-    preset ?? { id: "", name: "", description: "", scene: "", timeOfDay: "afternoon", lighting: "natural daylight", cameraStyle: "35mm travel photo", tags: [], gradient: ["#7aa7c7", "#e9d8a6"], sortOrder: 100, active: true },
+    preset ?? {
+      id: "",
+      name: "",
+      description: "",
+      scene: "",
+      timeOfDay: "afternoon",
+      lighting: "natural daylight",
+      cameraStyle: "35mm travel photo",
+      tags: [],
+      gradient: ["#7aa7c7", "#e9d8a6"],
+      sortOrder: 100,
+      active: true,
+    },
   );
   const { save, error, busy } = useSave("/api/admin/presets");
   if (!open) {
     return (
-      <Button variant={preset ? "ghost" : "secondary"} className={preset ? "self-start px-2 py-1 text-sm" : ""} onClick={() => setOpen(true)}>
+      <Button
+        variant={preset ? "ghost" : "secondary"}
+        className={preset ? "self-start px-2 py-1 text-sm" : ""}
+        onClick={() => setOpen(true)}
+      >
         {preset ? "Edit" : "Add a preset"}
       </Button>
     );
@@ -77,19 +105,41 @@ export function PresetEditor({ preset }: { preset: Preset | null }) {
       <div className="flex flex-wrap gap-2">
         {TAGS.map((t) => (
           <label key={t} className="flex items-center gap-1">
-            <input type="checkbox" checked={p.tags.includes(t)} onChange={(e) => set({ tags: e.target.checked ? [...p.tags, t] : p.tags.filter((x) => x !== t) })} />
+            <input
+              type="checkbox"
+              checked={p.tags.includes(t)}
+              onChange={(e) => set({ tags: e.target.checked ? [...p.tags, t] : p.tags.filter((x) => x !== t) })}
+            />
             {t}
           </label>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-1">
-          Colors <input type="color" value={p.gradient[0]} onChange={(e) => set({ gradient: [e.target.value, p.gradient[1] ?? "#ffffff"] })} />
-          <input type="color" value={p.gradient[1]} onChange={(e) => set({ gradient: [p.gradient[0] ?? "#000000", e.target.value] })} />
-        </label>
-        <label className="flex items-center gap-1">
-          Order <Input type="number" className="w-20" value={p.sortOrder} onChange={(e) => set({ sortOrder: Number(e.target.value) })} />
-        </label>
+        <div className="flex items-center gap-1">
+          Colors{" "}
+          <input
+            type="color"
+            aria-label="Top color"
+            value={p.gradient[0]}
+            onChange={(e) => set({ gradient: [e.target.value, p.gradient[1] ?? "#ffffff"] })}
+          />
+          <input
+            type="color"
+            aria-label="Bottom color"
+            value={p.gradient[1]}
+            onChange={(e) => set({ gradient: [p.gradient[0] ?? "#000000", e.target.value] })}
+          />
+        </div>
+        <div className="flex items-center gap-1">
+          Order{" "}
+          <Input
+            type="number"
+            aria-label="Sort order"
+            className="w-20"
+            value={p.sortOrder}
+            onChange={(e) => set({ sortOrder: Number(e.target.value) })}
+          />
+        </div>
         <label className="flex items-center gap-1">
           <input type="checkbox" checked={p.active} onChange={(e) => set({ active: e.target.checked })} /> Visible
         </label>
@@ -107,11 +157,22 @@ export function PresetEditor({ preset }: { preset: Preset | null }) {
   );
 }
 
-type Pack = { id: string; name: string; credits: number; priceCents: number; stripePriceId: string | null; badge: string | null; active: boolean; sortOrder: number };
+type Pack = {
+  id: string;
+  name: string;
+  credits: number;
+  priceCents: number;
+  stripePriceId: string | null;
+  badge: string | null;
+  active: boolean;
+  sortOrder: number;
+};
 
 export function PackEditor({ pack }: { pack: Pack | null }) {
   const [open, setOpen] = useState(false);
-  const [p, setP] = useState<Pack>(pack ?? { id: "", name: "", credits: 10, priceCents: 999, stripePriceId: null, badge: null, active: true, sortOrder: 10 });
+  const [p, setP] = useState<Pack>(
+    pack ?? { id: "", name: "", credits: 10, priceCents: 999, stripePriceId: null, badge: null, active: true, sortOrder: 10 },
+  );
   const { save, error, busy } = useSave("/api/admin/packs");
   if (!open) {
     return (
@@ -127,8 +188,17 @@ export function PackEditor({ pack }: { pack: Pack | null }) {
         <Input placeholder="id" value={p.id} disabled={Boolean(pack)} onChange={(e) => set({ id: e.target.value })} />
         <Input placeholder="Name" value={p.name} onChange={(e) => set({ name: e.target.value })} />
         <Input type="number" placeholder="Credits" value={p.credits} onChange={(e) => set({ credits: Number(e.target.value) })} />
-        <Input type="number" placeholder="Price (cents)" value={p.priceCents} onChange={(e) => set({ priceCents: Number(e.target.value) })} />
-        <Input placeholder="Stripe price id (optional)" value={p.stripePriceId ?? ""} onChange={(e) => set({ stripePriceId: e.target.value || null })} />
+        <Input
+          type="number"
+          placeholder="Price (cents)"
+          value={p.priceCents}
+          onChange={(e) => set({ priceCents: Number(e.target.value) })}
+        />
+        <Input
+          placeholder="Stripe price id (optional)"
+          value={p.stripePriceId ?? ""}
+          onChange={(e) => set({ stripePriceId: e.target.value || null })}
+        />
         <Input placeholder="Badge (optional)" value={p.badge ?? ""} onChange={(e) => set({ badge: e.target.value || null })} />
       </div>
       <label className="flex items-center gap-1">
@@ -169,10 +239,17 @@ export function RuleEditor() {
       <label className="flex items-center gap-1 pb-3">
         <input type="checkbox" checked={isRegex} onChange={(e) => setIsRegex(e.target.checked)} /> regex
       </label>
-      <Button disabled={busy || pattern.trim().length < 2} onClick={() => save({ pattern: pattern.trim(), isRegex, category }, () => setPattern(""))}>
+      <Button
+        disabled={busy || pattern.trim().length < 2}
+        onClick={() => save({ pattern: pattern.trim(), isRegex, category }, () => setPattern(""))}
+      >
         Add rule
       </Button>
-      {error ? <Notice tone="danger" className="w-full">{error}</Notice> : null}
+      {error ? (
+        <Notice tone="danger" className="w-full">
+          {error}
+        </Notice>
+      ) : null}
     </div>
   );
 }

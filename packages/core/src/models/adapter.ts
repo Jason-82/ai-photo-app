@@ -1,5 +1,5 @@
-import { env } from "../env";
 import type { ModelCallOperation } from "../db/schema";
+import { env } from "../env";
 import { BlockedError, type CallContext, tracked } from "../telemetry";
 import { fallbackModel } from "./catalog";
 import { BytePlusDriver } from "./drivers/byteplus";
@@ -10,7 +10,14 @@ import { MockDriver } from "./drivers/mock";
 import { OpenAIDriver } from "./drivers/openai";
 import { OpenRouterDriver } from "./drivers/openrouter";
 import { XaiDriver } from "./drivers/xai";
-import { type DriverName, type GenerateRequest, type GenerateResult, type ImageModelDriver, type ModelSpec, ProviderBlockedError } from "./types";
+import {
+  type DriverName,
+  type GenerateRequest,
+  type GenerateResult,
+  type ImageModelDriver,
+  type ModelSpec,
+  ProviderBlockedError,
+} from "./types";
 
 const drivers: Record<DriverName, ImageModelDriver> = {
   mock: new MockDriver(),
@@ -73,7 +80,14 @@ async function callOnce(spec: ModelSpec, req: GenerateRequest, ctx: CallContext 
         provider: spec.driver,
         model: spec.key,
         operation: operationFor(req.mode),
-        meta: { mode: req.mode, count: req.count, seed: req.seed, aspect: req.size.aspect, resolution: req.size.resolution, inputs: req.references.length + (req.base ? 1 : 0) },
+        meta: {
+          mode: req.mode,
+          count: req.count,
+          seed: req.seed,
+          aspect: req.size.aspect,
+          resolution: req.size.resolution,
+          inputs: req.references.length + (req.base ? 1 : 0),
+        },
       },
       async () => {
         try {

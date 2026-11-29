@@ -14,5 +14,15 @@ export const GET = route(async (req) => {
     .orderBy(desc(results.createdAt))
     .limit(200);
   const storage = getStorage();
-  return json({ results: await Promise.all(rows.map(async (r) => ({ id: r.id, requestId: r.requestId, favorited: r.favorited, createdAt: r.createdAt, previewUrl: await storage.signedUrl(r.previewKey) }))) });
+  return json({
+    results: await Promise.all(
+      rows.map(async (r) => ({
+        id: r.id,
+        requestId: r.requestId,
+        favorited: r.favorited,
+        createdAt: r.createdAt,
+        previewUrl: await storage.signedUrl(r.previewKey),
+      })),
+    ),
+  });
 });

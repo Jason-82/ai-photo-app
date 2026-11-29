@@ -20,7 +20,8 @@ export default async function Home() {
         <div>
           <h1 className="text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">You, somewhere else.</h1>
           <p className="mt-4 max-w-md text-lg text-muted">
-            Upload a photo of yourself, pick a place, and get four realistic photos of you there, with AI friends if you like. Every result is checked to still look like you.
+            Upload a photo of yourself, pick a place, and get four realistic photos of you there, with AI friends if you like. Every result
+            is checked to still look like you.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
             <ButtonLink href="/sign-in">Get started free</ButtonLink>
@@ -42,9 +43,18 @@ export default async function Home() {
 
       <section id="how" className="grid gap-4 py-8 md:grid-cols-3">
         {[
-          ["1 · Upload you", "One to three photos of yourself. We check each one against your verified selfie, so only you can be put in a scene."],
-          ["2 · Pick a place", "Choose a curated scene or describe your own. Add up to six AI companions, all adults who aren't real people."],
-          ["3 · Get four photos", `We make six, check every one for likeness, quality and safety, and show you the best four. Refine with words like "make it sunset".`],
+          [
+            "1 · Upload you",
+            "One to three photos of yourself. We check each one against your verified selfie, so only you can be put in a scene.",
+          ],
+          [
+            "2 · Pick a place",
+            "Choose a curated scene or describe your own. Add up to six AI companions, all adults who aren't real people.",
+          ],
+          [
+            "3 · Get four photos",
+            `We make six, check every one for likeness, quality and safety, and show you the best four. Refine with words like "make it sunset".`,
+          ],
         ].map(([t, d]) => (
           <Card key={t}>
             <h2 className="font-semibold">{t}</h2>
@@ -65,7 +75,10 @@ export default async function Home() {
         </Card>
       </section>
       <p className="text-center text-sm text-muted">
-        {app} is in beta. <a className="underline" href="/takedown">Report an image</a>
+        {app} is in beta.{" "}
+        <a className="underline" href="/takedown">
+          Report an image
+        </a>
       </p>
     </Container>
   );

@@ -18,16 +18,29 @@ function respond(handler: (url: string, init?: RequestInit) => unknown) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), init });
     const body = handler(String(url), init);
-    return new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(typeof body === "string" ? body : JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
   });
 }
 
 function req(over: Partial<GenerateRequest> = {}): GenerateRequest {
-  return { mode: "reimagine", references: [{ data: png, mimeType: "image/png", role: "identity" }], prompt: "Scene: a beach", size: { aspect: "4:5", resolution: "2K" }, count: 1, seed: 7, ...over };
+  return {
+    mode: "reimagine",
+    references: [{ data: png, mimeType: "image/png", role: "identity" }],
+    prompt: "Scene: a beach",
+    size: { aspect: "4:5", resolution: "2K" },
+    count: 1,
+    seed: 7,
+    ...over,
+  };
 }
 
 beforeAll(async () => {
-  png = await sharp({ create: { width: 64, height: 80, channels: 3, background: "#4488cc" } }).png().toBuffer();
+  png = await sharp({ create: { width: 64, height: 80, channels: 3, background: "#4488cc" } })
+    .png()
+    .toBuffer();
   b64 = png.toString("base64");
   setEnv({ FAL_KEY: "k", OPENROUTER_API_KEY: "k", GEMINI_API_KEY: "k", OPENAI_API_KEY: "k", BYTEPLUS_API_KEY: "k", XAI_API_KEY: "k" });
 });
@@ -40,7 +53,12 @@ afterEach(() => {
 describe("provider drivers send the documented request shapes", () => {
   it("fal: submits, polls the returned status URL, fetches the returned result URL", async () => {
     respond((url) => {
-      if (url === "https://queue.fal.run/google/nano-banana-2.1/edit") return { request_id: "r1", status_url: "https://queue.fal.run/google/nano-banana-2.1/requests/r1/status", response_url: "https://queue.fal.run/google/nano-banana-2.1/requests/r1" };
+      if (url === "https://queue.fal.run/google/nano-banana-2.1/edit")
+        return {
+          request_id: "r1",
+          status_url: "https://queue.fal.run/google/nano-banana-2.1/requests/r1/status",
+          response_url: "https://queue.fal.run/google/nano-banana-2.1/requests/r1",
+        };
       if (url.endsWith("/status")) return { status: "COMPLETED" };
       return { images: [{ url: `data:image/png;base64,${b64}` }] };
     });
@@ -53,7 +71,17 @@ describe("provider drivers send the documented request shapes", () => {
   });
 
   it("fal: Seedream uses image_size {width,height}", async () => {
-    respond((url) => (url.includes("/status") ? { status: "COMPLETED" } : url.startsWith("https://queue.fal.run/bytedance/seedream/v5.5/edit") && !url.includes("requests") ? { request_id: "r", status_url: "https://queue.fal.run/bytedance/seedream/requests/r/status", response_url: "https://queue.fal.run/bytedance/seedream/requests/r" } : { images: [{ url: `data:image/png;base64,${b64}` }] }));
+    respond((url) =>
+      url.includes("/status")
+        ? { status: "COMPLETED" }
+        : url.startsWith("https://queue.fal.run/bytedance/seedream/v5.5/edit") && !url.includes("requests")
+          ? {
+              request_id: "r",
+              status_url: "https://queue.fal.run/bytedance/seedream/requests/r/status",
+              response_url: "https://queue.fal.run/bytedance/seedream/requests/r",
+            }
+          : { images: [{ url: `data:image/png;base64,${b64}` }] },
+    );
     await new FalDriver().generate(getModel("seedream-5.5@fal"), req());
     const body = JSON.parse(String(calls[0]!.init!.body));
     expect(body.image_size).toEqual({ width: 1640, height: 2048 });
@@ -86,7 +114,10 @@ describe("provider drivers send the documented request shapes", () => {
   });
 
   it("OpenAI: multipart edits with an exact custom size and token-based cost", async () => {
-    respond(() => ({ data: [{ b64_json: b64 }], usage: { input_tokens: 1000, output_tokens: 1449, input_tokens_details: { text_tokens: 200, image_tokens: 800 } } }));
+    respond(() => ({
+      data: [{ b64_json: b64 }],
+      usage: { input_tokens: 1000, output_tokens: 1449, input_tokens_details: { text_tokens: 200, image_tokens: 800 } },
+    }));
     const out = await new OpenAIDriver().generate(getModel("gpt-image-2.6-sunburst"), req({ size: { aspect: "4:5", resolution: "1K" } }));
     const form = calls[0]!.init!.body as FormData;
     expect(form.get("model")).toBe("gpt-image-2.6-sunburst");
@@ -99,7 +130,9 @@ describe("provider drivers send the documented request shapes", () => {
   it("OpenAI custom sizes stay within the documented limits", () => {
     for (const aspect of ["4:5", "9:16", "1:1", "3:2"] as const) {
       for (const resolution of ["1K", "2K", "4K"] as const) {
-        const [w, h] = openaiSize(req({ size: { aspect, resolution } })).split("x").map(Number) as [number, number];
+        const [w, h] = openaiSize(req({ size: { aspect, resolution } }))
+          .split("x")
+          .map(Number) as [number, number];
         expect(w % 16).toBe(0);
         expect(h % 16).toBe(0);
         expect(Math.max(w, h)).toBeLessThanOrEqual(3840);

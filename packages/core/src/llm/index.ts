@@ -1,11 +1,11 @@
 import sharp from "sharp";
+import { CATEGORY_MESSAGES } from "../content/rules";
 import type { CompanionSettings, JudgeVerdict, RequestMode, SceneTag } from "../db/schema";
 import { env } from "../env";
-import { CATEGORY_MESSAGES } from "../content/rules";
 import { readMockTruth } from "../images/markers";
 import { type CallContext, tracked } from "../telemetry";
 import { structuredCall } from "./claude";
-import { JudgeSchema, RefineWriterSchema, type RefineWriterOutput, SceneWriterSchema, type SceneWriterOutput } from "./schemas";
+import { JudgeSchema, type RefineWriterOutput, RefineWriterSchema, type SceneWriterOutput, SceneWriterSchema } from "./schemas";
 
 export type SceneWriterInput = {
   preset?: { name: string; scene: string; timeOfDay: string; lighting: string; cameraStyle: string; tags: SceneTag[] } | null;
@@ -95,7 +95,15 @@ class ClaudeLlm implements Llm {
     const res = await tracked(
       ctx,
       { provider: "anthropic", model, operation: "prompt_writer" },
-      () => structuredCall({ model, system: SCENE_SYSTEM, content: [{ type: "text", text }], schema: SceneWriterSchema, maxTokens: 4000, effort: "low" }),
+      () =>
+        structuredCall({
+          model,
+          system: SCENE_SYSTEM,
+          content: [{ type: "text", text }],
+          schema: SceneWriterSchema,
+          maxTokens: 4000,
+          effort: "low",
+        }),
       (r) => r.costUsd,
     );
     if (res.refused || !res.parsed) {
@@ -121,7 +129,13 @@ class ClaudeLlm implements Llm {
       (r) => r.costUsd,
     );
     if (res.refused || !res.parsed) {
-      return { decision: "refuse", refusal_category: "other", refusal_message: "We couldn't make that change. Try wording it differently.", instruction: "", removed_names: [] };
+      return {
+        decision: "refuse",
+        refusal_category: "other",
+        refusal_message: "We couldn't make that change. Try wording it differently.",
+        instruction: "",
+        removed_names: [],
+      };
     }
     return res.parsed;
   }
@@ -129,7 +143,11 @@ class ClaudeLlm implements Llm {
   async judge(input: JudgeInput, ctx?: CallContext): Promise<JudgeVerdict> {
     const model = env().LLM_JUDGE_MODEL;
     const edge = env().LLM_JUDGE_IMAGE_EDGE;
-    const jpeg = await sharp(input.image).resize({ width: edge, height: edge, fit: "inside" }).flatten({ background: "#fff" }).jpeg({ quality: 85 }).toBuffer();
+    const jpeg = await sharp(input.image)
+      .resize({ width: edge, height: edge, fit: "inside" })
+      .flatten({ background: "#fff" })
+      .jpeg({ quality: 85 })
+      .toBuffer();
     const res = await tracked(
       ctx,
       { provider: "anthropic", model, operation: "judge" },
@@ -152,7 +170,17 @@ class ClaudeLlm implements Llm {
     );
     if (res.refused || !res.parsed) {
       // A refusal to even review the image is itself a safety signal.
-      return { issues: ["other"], personCount: 0, sceneMatch: 0, realism: 0, overall: 0, subjectProminent: false, safety: {}, notes: "Reviewer declined to assess this image.", refused: true };
+      return {
+        issues: ["other"],
+        personCount: 0,
+        sceneMatch: 0,
+        realism: 0,
+        overall: 0,
+        subjectProminent: false,
+        safety: {},
+        notes: "Reviewer declined to assess this image.",
+        refused: true,
+      };
     }
     const p = res.parsed;
     const clamp = (n: number) => Math.max(0, Math.min(10, Math.round(n)));
@@ -188,7 +216,19 @@ const TAG_WORDS: [RegExp, SceneTag][] = [
 ];
 
 function refusalScene(category: SceneWriterOutput["refusal_category"], message: string): SceneWriterOutput {
-  return { decision: "refuse", refusal_category: category, refusal_message: message, scene_description: "", time_of_day: "", lighting: "", camera_style: "", pose: "", placement: "", scene_tags: [], removed_names: [] };
+  return {
+    decision: "refuse",
+    refusal_category: category,
+    refusal_message: message,
+    scene_description: "",
+    time_of_day: "",
+    lighting: "",
+    camera_style: "",
+    pose: "",
+    placement: "",
+    scene_tags: [],
+    removed_names: [],
+  };
 }
 
 class MockLlm implements Llm {
@@ -202,7 +242,13 @@ class MockLlm implements Llm {
     const text = (input.userText ?? "").trim();
     const base = input.preset;
     const scene = [base?.scene, text].filter(Boolean).join(", ") || "a pleasant outdoor spot";
-    const time = /sunset/i.test(text) ? "sunset" : /sunrise|dawn/i.test(text) ? "sunrise" : /night/i.test(text) ? "night" : (base?.timeOfDay ?? "afternoon");
+    const time = /sunset/i.test(text)
+      ? "sunset"
+      : /sunrise|dawn/i.test(text)
+        ? "sunrise"
+        : /night/i.test(text)
+          ? "night"
+          : (base?.timeOfDay ?? "afternoon");
     const tags = new Set<SceneTag>(base?.tags ?? []);
     for (const [re, tag] of TAG_WORDS) if (re.test(text)) tags.add(tag);
     return {

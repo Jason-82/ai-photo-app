@@ -32,9 +32,7 @@ function loadRootEnv(): void {
 
 loadRootEnv();
 
-const bool = z
-  .enum(["true", "false", "1", "0", "yes", "no"])
-  .transform((v) => v === "true" || v === "1" || v === "yes");
+const bool = z.enum(["true", "false", "1", "0", "yes", "no"]).transform((v) => v === "true" || v === "1" || v === "yes");
 const num = (def: number) => z.coerce.number().default(def);
 const csv = z
   .string()

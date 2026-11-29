@@ -17,7 +17,9 @@ export const QUEUES = {
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
 type Holder = { boss?: Promise<PgBoss>; role?: "worker" | "client" };
-const holder = ((globalThis as unknown as { __appBoss?: Holder }).__appBoss ??= {});
+const g = globalThis as unknown as { __appBoss?: Holder };
+g.__appBoss ??= {};
+const holder = g.__appBoss;
 
 async function start(role: "worker" | "client"): Promise<PgBoss> {
   const boss = new PgBoss({
@@ -53,7 +55,11 @@ export function getBoss(role: "worker" | "client" = "client"): Promise<PgBoss> {
   return holder.boss;
 }
 
-export async function enqueue(name: QueueName, data: object, opts: { singletonKey?: string; startAfter?: number } = {}): Promise<string | null> {
+export async function enqueue(
+  name: QueueName,
+  data: object,
+  opts: { singletonKey?: string; startAfter?: number } = {},
+): Promise<string | null> {
   const boss = await getBoss();
   return boss.send(name, data, { singletonKey: opts.singletonKey, startAfter: opts.startAfter });
 }

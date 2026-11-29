@@ -2,7 +2,14 @@ import sharp from "sharp";
 import { env } from "../../env";
 import { maskBytes } from "../../images/compose";
 import { aspectSize } from "../../images/process";
-import { estimateCost, type GenerateRequest, type GenerateResult, type ImageModelDriver, type ModelSpec, ProviderBlockedError } from "../types";
+import {
+  estimateCost,
+  type GenerateRequest,
+  type GenerateResult,
+  type ImageModelDriver,
+  type ModelSpec,
+  ProviderBlockedError,
+} from "../types";
 import { ProviderHttpError } from "./http";
 
 type ImagesResponse = {
@@ -45,7 +52,11 @@ export class OpenAIDriver implements ImageModelDriver {
     for (const [k, v] of Object.entries(spec.extraBody ?? {})) form.set(k, String(v));
     const images = [...(req.base ? [req.base] : []), ...req.references].slice(0, spec.maxInputImages);
     for (const [i, img] of images.entries()) {
-      form.append("image[]", new Blob([new Uint8Array(img.data)], { type: img.mimeType }), `input-${i}.${img.mimeType === "image/png" ? "png" : "jpg"}`);
+      form.append(
+        "image[]",
+        new Blob([new Uint8Array(img.data)], { type: img.mimeType }),
+        `input-${i}.${img.mimeType === "image/png" ? "png" : "jpg"}`,
+      );
     }
     if (req.mask && req.base && spec.supportsMask) {
       // The mask must match the base image's format and size and have alpha: transparent = may edit.
@@ -53,13 +64,21 @@ export class OpenAIDriver implements ImageModelDriver {
       const editable = await maskBytes(req.mask, width, height);
       const rgba = Buffer.alloc(width * height * 4);
       for (let i = 0; i < width * height; i++) rgba[i * 4 + 3] = 255 - (editable[i] ?? 255);
-      const png = await sharp(rgba, { raw: { width, height, channels: 4 } }).png().toBuffer();
+      const png = await sharp(rgba, { raw: { width, height, channels: 4 } })
+        .png()
+        .toBuffer();
       form.set("mask", new Blob([new Uint8Array(png)], { type: "image/png" }), "mask.png");
     }
-    const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { authorization: `Bearer ${key}` }, body: form, signal: req.signal });
+    const res = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}` },
+      body: form,
+      signal: req.signal,
+    });
     const text = await res.text();
     if (!res.ok) {
-      if (res.status === 400 && /moderation|safety|content_policy/i.test(text)) throw new ProviderBlockedError("openai", text.slice(0, 300));
+      if (res.status === 400 && /moderation|safety|content_policy/i.test(text))
+        throw new ProviderBlockedError("openai", text.slice(0, 300));
       throw new ProviderHttpError("openai", res.status, text);
     }
     const json = JSON.parse(text) as ImagesResponse;
@@ -67,7 +86,9 @@ export class OpenAIDriver implements ImageModelDriver {
     if (!out.length) throw new ProviderBlockedError("openai", "OpenAI returned no image");
     const u = json.usage;
     const cost = u?.output_tokens
-      ? (u.input_tokens_details?.image_tokens ?? 0) * PRICE.imageIn + (u.input_tokens_details?.text_tokens ?? 0) * PRICE.textIn + u.output_tokens * PRICE.imageOut
+      ? (u.input_tokens_details?.image_tokens ?? 0) * PRICE.imageIn +
+        (u.input_tokens_details?.text_tokens ?? 0) * PRICE.textIn +
+        u.output_tokens * PRICE.imageOut
       : estimateCost(spec, { ...req, count: out.length });
     return { images: out, costUsd: cost };
   }

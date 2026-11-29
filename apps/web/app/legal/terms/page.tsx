@@ -19,7 +19,10 @@ export default function Terms() {
         <li>Children.</li>
         <li>Real public figures, or anyone named in a request.</li>
         <li>Violence, weapons aimed at people, hate symbols, drug use.</li>
-        <li>Fake documents or official settings (IDs, police, courtrooms, news events) and accident or damage scenes that could pass as evidence.</li>
+        <li>
+          Fake documents or official settings (IDs, police, courtrooms, news events) and accident or damage scenes that could pass as
+          evidence.
+        </li>
       </ul>
       <h2>How you use the results</h2>
       <ul>
@@ -27,7 +30,10 @@ export default function Terms() {
         <li>Don't use results to deceive, impersonate anyone, fabricate evidence, defraud anyone, or harass anyone.</li>
       </ul>
       <h2>Credits</h2>
-      <p>A credit makes one photo request or one refinement. If none of the versions pass our checks, the credit is refunded automatically. Purchased credits don't expire.</p>
+      <p>
+        A credit makes one photo request or one refinement. If none of the versions pass our checks, the credit is refunded automatically.
+        Purchased credits don't expire.
+      </p>
       <h2>Removal requests</h2>
       <p>Anyone can ask us to remove an image at /takedown. We act within 48 hours and may suspend accounts that break these terms.</p>
     </LegalPage>

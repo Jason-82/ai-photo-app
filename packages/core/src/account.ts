@@ -50,12 +50,52 @@ export async function exportAccountData(userId: string) {
   const link = (k: string | null | undefined) => (k ? storage.signedUrl(k, { expiresInSeconds: 3600 }) : Promise.resolve(null));
   return {
     exportedAt: new Date().toISOString(),
-    account: { id: user.id, email: user.email, name: user.name, createdAt: user.createdAt, status: user.status, credits: user.credits, ageConfirmedAt: user.ageConfirmedAt, visibleMarkDefault: user.visibleMarkDefault },
+    account: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      createdAt: user.createdAt,
+      status: user.status,
+      credits: user.credits,
+      ageConfirmedAt: user.ageConfirmedAt,
+      visibleMarkDefault: user.visibleMarkDefault,
+    },
     consents: cons.map((c) => ({ type: c.type, textVersion: c.textVersion, acceptedAt: c.acceptedAt, revokedAt: c.revokedAt })),
-    verifications: await Promise.all(vers.map(async (v) => ({ status: v.status, verifiedAt: v.verifiedAt, livenessScore: v.livenessScore, selfie: await link(v.selfieKey) }))),
-    uploads: await Promise.all(ups.filter((u) => !u.deletedAt).map(async (u) => ({ id: u.id, status: u.status, createdAt: u.createdAt, faceMatchScore: u.faceMatchScore, photo: await link(u.imageKey) }))),
-    requests: reqs.map((r) => ({ id: r.id, kind: r.kind, createdAt: r.createdAt, status: r.status, preset: r.scenePreset, text: r.userText, refine: r.refineText, mode: r.mode, companions: r.companions })),
-    results: await Promise.all(res.filter((r) => !r.deletedAt).map(async (r) => ({ id: r.id, requestId: r.requestId, createdAt: r.createdAt, file: await link(r.imageKey) }))),
+    verifications: await Promise.all(
+      vers.map(async (v) => ({
+        status: v.status,
+        verifiedAt: v.verifiedAt,
+        livenessScore: v.livenessScore,
+        selfie: await link(v.selfieKey),
+      })),
+    ),
+    uploads: await Promise.all(
+      ups
+        .filter((u) => !u.deletedAt)
+        .map(async (u) => ({
+          id: u.id,
+          status: u.status,
+          createdAt: u.createdAt,
+          faceMatchScore: u.faceMatchScore,
+          photo: await link(u.imageKey),
+        })),
+    ),
+    requests: reqs.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      createdAt: r.createdAt,
+      status: r.status,
+      preset: r.scenePreset,
+      text: r.userText,
+      refine: r.refineText,
+      mode: r.mode,
+      companions: r.companions,
+    })),
+    results: await Promise.all(
+      res
+        .filter((r) => !r.deletedAt)
+        .map(async (r) => ({ id: r.id, requestId: r.requestId, createdAt: r.createdAt, file: await link(r.imageKey) })),
+    ),
     credits: ledger.map((l) => ({ delta: l.delta, reason: l.reason, at: l.createdAt })),
     note: "Links expire in one hour.",
   };

@@ -99,7 +99,13 @@ export async function readMockTruth(img: Buffer): Promise<MockTruth | "other_per
   if (near(cells[0]!, OTHER_PERSON)) return "other_person";
   if (!near(cells[0]!, SENTINEL)) return null;
   const on = (v: number) => v > 128;
-  const [, l, f1, f2, c] = cells as [unknown, [number, number, number], [number, number, number], [number, number, number], [number, number, number]];
+  const [, l, f1, f2, c] = cells as [
+    unknown,
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+  ];
   return {
     likeness: 60 + (l[0] / 255) * 40,
     clone: on(f1[0]),

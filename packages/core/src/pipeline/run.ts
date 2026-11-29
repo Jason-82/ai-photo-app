@@ -1,15 +1,15 @@
 import { randomInt } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import sharp from "sharp";
-import { checkText } from "../content/rules";
 import { buildPrompt, defaultPose, harmonizePrompt, type Outfit } from "../content/prompt-template";
+import { checkText } from "../content/rules";
+import { refundRequest } from "../credits/ledger";
 import { getDb } from "../db/client";
 import { candidates, flags, modelCalls, presets, requests, results, type SceneSpec, uploads } from "../db/schema";
 import { UserError } from "../errors";
-import { refundRequest } from "../credits/ledger";
 import { recordEvent } from "../events";
 import { colorMatchCutout, composeOnCanvas, editMask, pasteBack, pasteBackFace, placeCutout, type Rect } from "../images/compose";
-import { aspectSize, type Aspect, fitToAspect, type Resolution } from "../images/process";
+import { type Aspect, aspectSize, fitToAspect, type Resolution } from "../images/process";
 import { readLabel } from "../labeler/c2pa";
 import { getLlm, refusalMessageFor } from "../llm";
 import { generateImages, isBlockedError } from "../models/adapter";
@@ -28,7 +28,14 @@ import { loadSelfie } from "./verification";
 type RequestRow = typeof requests.$inferSelect;
 type PresetRow = typeof presets.$inferSelect;
 
-type ExactInputs = { cutout: Buffer; rect: Rect; canvas: { width: number; height: number }; base: Buffer; mask: Buffer; faceInCutout?: { left: number; top: number; width: number; height: number } };
+type ExactInputs = {
+  cutout: Buffer;
+  rect: Rect;
+  canvas: { width: number; height: number };
+  base: Buffer;
+  mask: Buffer;
+  faceInCutout?: { left: number; top: number; width: number; height: number };
+};
 
 type Prepared = {
   scene: SceneSpec;
@@ -61,13 +68,19 @@ async function update(id: string, patch: Partial<typeof requests.$inferInsert>) 
 async function finish(req: RequestRow, status: "failed" | "refused", note: string, error?: string) {
   await getDb().transaction(async (tx) => {
     await refundRequest(tx, req, `${status}: ${note}`);
-    await tx.update(requests).set({ status, note, error: error?.slice(0, 2000), completedAt: new Date(), refundedAt: req.creditsCharged > 0 ? new Date() : null }).where(eq(requests.id, req.id));
+    await tx
+      .update(requests)
+      .set({ status, note, error: error?.slice(0, 2000), completedAt: new Date(), refundedAt: req.creditsCharged > 0 ? new Date() : null })
+      .where(eq(requests.id, req.id));
   });
   await recordEvent(req.userId, `request_${status}`, { requestId: req.id });
 }
 
 /** Spec step 3: write the scene prompt, applying the content rules first. */
-async function prepareScene(req: RequestRow, ctx: CallContext): Promise<{ scene: SceneSpec; prompt: string; preset?: PresetRow } | { refused: string }> {
+async function prepareScene(
+  req: RequestRow,
+  ctx: CallContext,
+): Promise<{ scene: SceneSpec; prompt: string; preset?: PresetRow } | { refused: string }> {
   const db = getDb();
   const preset = req.scenePreset ? (await db.select().from(presets).where(eq(presets.id, req.scenePreset)))[0] : undefined;
   const promptArgs = (scene: SceneSpec) => ({
@@ -84,7 +97,20 @@ async function prepareScene(req: RequestRow, ctx: CallContext): Promise<{ scene:
     if (out.decision === "refuse") return { refused: refusalMessageFor(out.refusal_category, out.refusal_message) };
     const hits = checkText(out.instruction);
     if (hits.length) return { refused: hits[0]!.message };
-    const scene = req.scene ?? (preset ? sceneFromPreset(preset, req) : { sceneDescription: req.userText ?? "", timeOfDay: "", lighting: "", cameraStyle: "natural photo", pose: "", placement: "", tags: [], source: "llm" as const });
+    const scene =
+      req.scene ??
+      (preset
+        ? sceneFromPreset(preset, req)
+        : {
+            sceneDescription: req.userText ?? "",
+            timeOfDay: "",
+            lighting: "",
+            cameraStyle: "natural photo",
+            pose: "",
+            placement: "",
+            tags: [],
+            source: "llm" as const,
+          });
     return { scene, prompt: buildPrompt({ ...promptArgs(scene), kind: "refine", refineText: out.instruction }), preset };
   }
 
@@ -94,7 +120,10 @@ async function prepareScene(req: RequestRow, ctx: CallContext): Promise<{ scene:
     return { scene, prompt: buildPrompt({ ...promptArgs(scene), kind: "generate" }), preset };
   }
 
-  const out = await getLlm().writeScene({ preset: preset ?? null, userText: req.userText, mode: req.mode, companions: req.companions }, ctx);
+  const out = await getLlm().writeScene(
+    { preset: preset ?? null, userText: req.userText, mode: req.mode, companions: req.companions },
+    ctx,
+  );
   if (out.decision === "refuse") return { refused: refusalMessageFor(out.refusal_category, out.refusal_message) };
   // Defense in depth: the LLM's own output must also pass the deterministic rules.
   const hits = checkText([out.scene_description, out.pose, out.placement, out.lighting].join(" \n "));
@@ -123,7 +152,12 @@ async function readyCutoutUpload(req: RequestRow) {
     if (!ups.some((u) => u.cutoutStatus === "pending")) return undefined;
     await sleep(500);
   }
-  const pending = (await db.select().from(uploads).where(and(inArray(uploads.id, req.uploadIds), eq(uploads.cutoutStatus, "pending"))))[0];
+  const pending = (
+    await db
+      .select()
+      .from(uploads)
+      .where(and(inArray(uploads.id, req.uploadIds), eq(uploads.cutoutStatus, "pending")))
+  )[0];
   if (!pending) return undefined;
   const done = await runCutout(pending.id);
   return done.cutoutStatus === "ready" ? done : undefined;
@@ -136,13 +170,16 @@ async function prepareInputs(req: RequestRow): Promise<Pick<Prepared, "refs" | "
   if (ups.length !== req.uploadIds.length || ups.some((u) => u.deletedAt || u.status !== "accepted" || !u.referenceKey)) {
     throw new UserError("upload_gone", "One of your photos was deleted. Upload it again and retry.");
   }
-  const refs: ImageInput[] = await Promise.all(ups.map(async (u) => ({ data: await storage.get(u.referenceKey!), mimeType: "image/jpeg" as const, role: "identity" as const })));
+  const refs: ImageInput[] = await Promise.all(
+    ups.map(async (u) => ({ data: await storage.get(u.referenceKey!), mimeType: "image/jpeg" as const, role: "identity" as const })),
+  );
   const canvas = aspectSize(req.aspect as Aspect, req.resolution as Resolution);
 
   let exact: ExactInputs | undefined;
   if (req.mode === "exact") {
     const up = await readyCutoutUpload(req);
-    if (!up?.cutoutKey || !up.cutoutBox) throw new UserError("no_cutout", "We couldn't cut you out of your photo. Try Reimagine or another photo.");
+    if (!up?.cutoutKey || !up.cutoutBox)
+      throw new UserError("no_cutout", "We couldn't cut you out of your photo. Try Reimagine or another photo.");
     const cutout = await storage.get(up.cutoutKey);
     const meta = await sharp(cutout).metadata();
     const touchesBottom = up.cutoutBox.top + up.cutoutBox.height >= 0.97;
@@ -155,14 +192,24 @@ async function prepareInputs(req: RequestRow): Promise<Pick<Prepared, "refs" | "
           height: up.faceBox.height / up.cutoutBox.height,
         }
       : undefined;
-    exact = { cutout, rect, canvas, base: await composeOnCanvas(cutout, rect, canvas), mask: await editMask(cutout, rect, canvas), faceInCutout };
+    exact = {
+      cutout,
+      rect,
+      canvas,
+      base: await composeOnCanvas(cutout, rect, canvas),
+      mask: await editMask(cutout, rect, canvas),
+      faceInCutout,
+    };
   }
 
   let refineBase: Buffer | undefined;
   if (req.kind === "refine" && req.baseResultId) {
     const [r] = await db.select().from(results).where(eq(results.id, req.baseResultId));
     if (!r || r.deletedAt) throw new UserError("base_gone", "The photo you were refining was deleted.");
-    refineBase = await sharp(await storage.get(r.imageKey)).resize(canvas.width, canvas.height, { fit: "cover" }).png().toBuffer();
+    refineBase = await sharp(await storage.get(r.imageKey))
+      .resize(canvas.width, canvas.height, { fit: "cover" })
+      .png()
+      .toBuffer();
   }
   return { refs, exact, refineBase };
 }
@@ -191,13 +238,32 @@ function generateRequestFor(req: RequestRow, p: Prepared, seed: number, signal: 
     };
   }
   if (p.exact) {
-    return { mode: "exact_background", references: [], base: { data: p.exact.base, mimeType: "image/png", role: "base" }, mask: p.exact.mask, prompt: p.prompt, size, count: 1, seed, signal, hints };
+    return {
+      mode: "exact_background",
+      references: [],
+      base: { data: p.exact.base, mimeType: "image/png", role: "base" },
+      mask: p.exact.mask,
+      prompt: p.prompt,
+      size,
+      count: 1,
+      seed,
+      signal,
+      hints,
+    };
   }
   return { mode: "reimagine", references: p.refs, prompt: p.prompt, size, count: 1, seed, signal, hints };
 }
 
 /** Spec steps 4-5 for one candidate: generate, post-process, store, score. */
-async function produceCandidate(req: RequestRow, row: typeof candidates.$inferSelect, model: ModelSpec, p: Prepared, selfie: Buffer, settings: PipelineSettings, signal: AbortSignal) {
+async function produceCandidate(
+  req: RequestRow,
+  row: typeof candidates.$inferSelect,
+  model: ModelSpec,
+  p: Prepared,
+  selfie: Buffer,
+  settings: PipelineSettings,
+  signal: AbortSignal,
+) {
   const db = getDb();
   const storage = getStorage();
   const started = performance.now();
@@ -224,7 +290,10 @@ async function produceCandidate(req: RequestRow, row: typeof candidates.$inferSe
       .update(candidates)
       .set({ status: "scoring", imageKey, rawKey, model: out.modelKey, costUsd: out.costUsd.toFixed(5) })
       .where(eq(candidates.id, row.id));
-    const s = await scoreCandidate({ image: img, selfie, sceneDescription: p.scene.sceneDescription, tags: p.scene.tags, companions: req.companions, settings }, ctx);
+    const s = await scoreCandidate(
+      { image: img, selfie, sceneDescription: p.scene.sceneDescription, tags: p.scene.tags, companions: req.companions, settings },
+      ctx,
+    );
     await db
       .update(candidates)
       .set({
@@ -259,7 +328,16 @@ async function produceCandidate(req: RequestRow, row: typeof candidates.$inferSe
 async function runBatch(req: RequestRow, batch: number, model: ModelSpec, p: Prepared, selfie: Buffer, settings: PipelineSettings) {
   const rows = await getDb()
     .insert(candidates)
-    .values(Array.from({ length: settings.candidatesPerBatch }, (_, i) => ({ requestId: req.id, batch, idx: i, seed: randomInt(1, 2_000_000_000), model: model.key, status: "generating" as const })))
+    .values(
+      Array.from({ length: settings.candidatesPerBatch }, (_, i) => ({
+        requestId: req.id,
+        batch,
+        idx: i,
+        seed: randomInt(1, 2_000_000_000),
+        model: model.key,
+        status: "generating" as const,
+      })),
+    )
     .returning();
   // A batch deadline keeps the request near the 45-second target even when a provider stalls.
   const deadline = AbortSignal.timeout(settings.batchDeadlineMs);
@@ -267,17 +345,44 @@ async function runBatch(req: RequestRow, batch: number, model: ModelSpec, p: Pre
 }
 
 /** Keep me exact, pass 2 (HARMONIZE=model), only for the chosen four; falls back to pass 1 on any problem. */
-async function harmonizeChosen(req: RequestRow, img: Buffer, model: ModelSpec, p: Prepared, selfie: Buffer, settings: PipelineSettings, candidateId: string): Promise<{ image: Buffer; harmonized: boolean }> {
+async function harmonizeChosen(
+  req: RequestRow,
+  img: Buffer,
+  model: ModelSpec,
+  p: Prepared,
+  selfie: Buffer,
+  settings: PipelineSettings,
+  candidateId: string,
+): Promise<{ image: Buffer; harmonized: boolean }> {
   if (!p.exact || settings.harmonize !== "model") return { image: img, harmonized: false };
   try {
     const out = await generateImages(
       model,
-      { mode: "harmonize", references: [], base: { data: img, mimeType: "image/png", role: "base" }, prompt: harmonizePrompt(p.scene), size: { aspect: req.aspect as Aspect, resolution: req.resolution as Resolution }, count: 1, seed: randomInt(1, 2_000_000_000) },
+      {
+        mode: "harmonize",
+        references: [],
+        base: { data: img, mimeType: "image/png", role: "base" },
+        prompt: harmonizePrompt(p.scene),
+        size: { aspect: req.aspect as Aspect, resolution: req.resolution as Resolution },
+        count: 1,
+        seed: randomInt(1, 2_000_000_000),
+      },
       { requestId: req.id, candidateId },
     );
     let h = await fitToAspect(out.images[0]!.data, req.aspect as Aspect, req.resolution as Resolution);
     if (p.exact.faceInCutout) h = await pasteBackFace(h, p.exact.cutout, p.exact.rect, p.exact.faceInCutout);
-    const recheck = await scoreCandidate({ image: h, selfie, sceneDescription: p.scene.sceneDescription, tags: p.scene.tags, companions: req.companions, settings, skipJudge: true }, { requestId: req.id, candidateId });
+    const recheck = await scoreCandidate(
+      {
+        image: h,
+        selfie,
+        sceneDescription: p.scene.sceneDescription,
+        tags: p.scene.tags,
+        companions: req.companions,
+        settings,
+        skipJudge: true,
+      },
+      { requestId: req.id, candidateId },
+    );
     return recheck.passed ? { image: h, harmonized: true } : { image: img, harmonized: false };
   } catch (err) {
     console.warn(`[pipeline] harmonize failed for ${candidateId}: ${(err as Error).message}`);
@@ -291,11 +396,20 @@ async function flagSafetyFailures(req: RequestRow) {
     .select({ id: candidates.id, reasons: candidates.failReasons })
     .from(candidates)
     .where(and(eq(candidates.requestId, req.id), eq(candidates.passed, false)));
-  const safety = failed.filter((c) => c.reasons.some((r) => r.startsWith("unsafe:") || r === "celebrity" || r === "provider_blocked" || r === "clone"));
+  const safety = failed.filter((c) =>
+    c.reasons.some((r) => r.startsWith("unsafe:") || r === "celebrity" || r === "provider_blocked" || r === "clone"),
+  );
   if (!safety.length) return;
   const counts: Record<string, number> = {};
   for (const c of safety) for (const r of c.reasons) counts[r] = (counts[r] ?? 0) + 1;
-  await db.insert(flags).values({ objectType: "request", objectId: req.id, userId: req.userId, reason: "safety_checks_failed", source: "auto", details: { counts, candidateIds: safety.map((c) => c.id) } });
+  await db.insert(flags).values({
+    objectType: "request",
+    objectId: req.id,
+    userId: req.userId,
+    reason: "safety_checks_failed",
+    source: "auto",
+    details: { counts, candidateIds: safety.map((c) => c.id) },
+  });
 }
 
 /**
@@ -322,7 +436,14 @@ export async function runRequest(requestId: string): Promise<void> {
     const scenePart = await prepareScene(req, { requestId });
     if ("refused" in scenePart) {
       await finish(req, "refused", scenePart.refused);
-      await db.insert(flags).values({ objectType: "request", objectId: req.id, userId: req.userId, reason: "prompt_refused", source: "auto", details: { userText: req.userText, refineText: req.refineText, message: scenePart.refused } });
+      await db.insert(flags).values({
+        objectType: "request",
+        objectId: req.id,
+        userId: req.userId,
+        reason: "prompt_refused",
+        source: "auto",
+        details: { userText: req.userText, refineText: req.refineText, message: scenePart.refused },
+      });
       return;
     }
     await update(req.id, { scene: scenePart.scene, prompt: scenePart.prompt, status: "generating" });
@@ -330,7 +451,12 @@ export async function runRequest(requestId: string): Promise<void> {
 
     const model = getModel(req.model);
     const passedCount = async () =>
-      ((await db.select({ n: sql<number>`count(*)::int` }).from(candidates).where(and(eq(candidates.requestId, req.id), eq(candidates.passed, true)))) as [{ n: number }])[0].n;
+      (
+        (await db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(candidates)
+          .where(and(eq(candidates.requestId, req.id), eq(candidates.passed, true)))) as [{ n: number }]
+      )[0].n;
     let batch = req.batches;
     while ((await passedCount()) < settings.resultsPerRequest && batch < settings.maxBatches) {
       batch++;
@@ -353,8 +479,19 @@ export async function runRequest(requestId: string): Promise<void> {
       const base = await storage.get(c.imageKey);
       const { image, harmonized } = await harmonizeChosen(req, base, model, prepared, selfie, settings, c.id);
       if (harmonized) await db.update(candidates).set({ harmonized: true }).where(eq(candidates.id, c.id));
-      const providerAsset = c.rawKey ? { data: await storage.get(c.rawKey), mimeType: c.rawKey.endsWith(".png") ? "image/png" : "image/jpeg" } : undefined;
-      const r = await deliverResult({ userId: req.userId, requestId: req.id, candidateId: c.id, rank: delivered + 1, image, mode: req.mode, modelLabel: getModel(c.model).label, providerAsset });
+      const providerAsset = c.rawKey
+        ? { data: await storage.get(c.rawKey), mimeType: c.rawKey.endsWith(".png") ? "image/png" : "image/jpeg" }
+        : undefined;
+      const r = await deliverResult({
+        userId: req.userId,
+        requestId: req.id,
+        candidateId: c.id,
+        rank: delivered + 1,
+        image,
+        mode: req.mode,
+        modelLabel: getModel(c.model).label,
+        providerAsset,
+      });
       if (!r) continue;
       delivered++;
       if (delivered === 1) await update(req.id, { firstResultAt: new Date() });
@@ -367,7 +504,11 @@ export async function runRequest(requestId: string): Promise<void> {
       .where(eq(modelCalls.requestId, req.id))) as [{ total: string }];
 
     if (delivered === 0) {
-      await finish(req, "failed", "None of the versions passed our quality and safety checks, so your credit was refunded. Try a different photo or scene.");
+      await finish(
+        req,
+        "failed",
+        "None of the versions passed our quality and safety checks, so your credit was refunded. Try a different photo or scene.",
+      );
       await update(req.id, { costUsd: total });
       return;
     }

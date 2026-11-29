@@ -1,5 +1,12 @@
 import { env } from "../../env";
-import { estimateCost, type GenerateRequest, type GenerateResult, type ImageModelDriver, type ModelSpec, ProviderBlockedError } from "../types";
+import {
+  estimateCost,
+  type GenerateRequest,
+  type GenerateResult,
+  type ImageModelDriver,
+  type ModelSpec,
+  ProviderBlockedError,
+} from "../types";
 import { fetchImage, postJson, toDataUri } from "./http";
 
 type ArkResponse = { data?: { url?: string; b64_json?: string }[]; error?: { code?: string; message?: string } };
@@ -37,7 +44,13 @@ export class BytePlusDriver implements ImageModelDriver {
       req.signal,
     );
     const out = await Promise.all(
-      (res.data ?? []).map(async (d) => (d.b64_json ? { data: Buffer.from(d.b64_json, "base64"), mimeType: "image/jpeg" } : d.url ? fetchImage("byteplus", d.url, req.signal) : null)),
+      (res.data ?? []).map(async (d) =>
+        d.b64_json
+          ? { data: Buffer.from(d.b64_json, "base64"), mimeType: "image/jpeg" }
+          : d.url
+            ? fetchImage("byteplus", d.url, req.signal)
+            : null,
+      ),
     );
     const imgs = out.filter((x): x is { data: Buffer; mimeType: string } => Boolean(x));
     if (!imgs.length) throw new ProviderBlockedError("byteplus", res.error?.message ?? "Seedream returned no image");

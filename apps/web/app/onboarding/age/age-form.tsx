@@ -26,7 +26,12 @@ export function AgeForm() {
       }}
     >
       <label className="flex items-start gap-3 text-[15px]">
-        <input type="checkbox" className="mt-1 size-4 accent-[var(--accent)]" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+        <input
+          type="checkbox"
+          className="mt-1 size-4 accent-[var(--accent)]"
+          checked={checked}
+          onChange={(e) => setChecked(e.target.checked)}
+        />
         <span>I am 18 years of age or older.</span>
       </label>
       {error ? <Notice tone="danger">{error}</Notice> : null}

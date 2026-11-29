@@ -2,13 +2,23 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { addRater, createRun, estimateRun, executeRun, importVolunteers, listRuns, report, reportMarkdown, resolveConfig } from "@app/core/bakeoff";
+import {
+  addRater,
+  createRun,
+  estimateRun,
+  executeRun,
+  importVolunteers,
+  listRuns,
+  report,
+  reportMarkdown,
+  resolveConfig,
+} from "@app/core/bakeoff";
 import { BAKEOFF_SCENES } from "@app/core/bakeoff/scenes";
 import { closeDb } from "@app/core/db/client";
+import type { RequestMode } from "@app/core/db/schema";
 import { rootPath } from "@app/core/env";
 import { generateImages } from "@app/core/models/adapter";
 import { catalog, getModel } from "@app/core/models/catalog";
-import type { RequestMode } from "@app/core/db/schema";
 import sharp from "sharp";
 
 const HELP = `Phase 0 model bake-off
@@ -67,7 +77,13 @@ const { positionals, values } = parseArgs({
   },
 });
 
-const list = (v?: string) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined);
+const list = (v?: string) =>
+  v
+    ? v
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined;
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 async function matrixConfig() {
@@ -85,9 +101,13 @@ async function matrixConfig() {
 
 function printPlan(config: Awaited<ReturnType<typeof matrixConfig>>) {
   const est = estimateRun(config);
-  console.log(`Volunteers ${config.volunteerCodes.length} · scenes ${config.sceneIds.length} · modes ${config.modes.join("+")} · ${config.resolution}`);
+  console.log(
+    `Volunteers ${config.volunteerCodes.length} · scenes ${config.sceneIds.length} · modes ${config.modes.join("+")} · ${config.resolution}`,
+  );
   for (const m of est.perModel) {
-    console.log(`  ${m.model.padEnd(28)} ${String(m.images).padStart(5)} images  generation ${usd(m.generationUsd)}  checks ${usd(m.checksUsd)}  judge ${usd(m.judgeUsd)}  = ${usd(m.totalUsd)}`);
+    console.log(
+      `  ${m.model.padEnd(28)} ${String(m.images).padStart(5)} images  generation ${usd(m.generationUsd)}  checks ${usd(m.checksUsd)}  judge ${usd(m.judgeUsd)}  = ${usd(m.totalUsd)}`,
+    );
   }
   console.log(`Total: ${est.images} images, about ${usd(est.totalUsd)}. Human ratings needed for 3 per image: ${est.humanRatingsNeeded}.`);
   if (est.images === 0) console.log("No volunteers imported yet: run `import` (or `demo-volunteers` for a mock dry run).");
@@ -100,22 +120,36 @@ async function main() {
   switch (cmd) {
     case "models": {
       for (const m of catalog()) {
-        const prices = Object.entries(m.pricing.perImage).map(([r, p]) => `${r} $${p}`).join(", ");
-        console.log(`${m.key.padEnd(28)} ${m.status.padEnd(13)} ${m.driver.padEnd(10)} ${prices}${m.pricing.perInputImage ? ` + $${m.pricing.perInputImage}/input` : ""}`);
+        const prices = Object.entries(m.pricing.perImage)
+          .map(([r, p]) => `${r} $${p}`)
+          .join(", ");
+        console.log(
+          `${m.key.padEnd(28)} ${m.status.padEnd(13)} ${m.driver.padEnd(10)} ${prices}${m.pricing.perInputImage ? ` + $${m.pricing.perInputImage}/input` : ""}`,
+        );
       }
       return;
     }
     case "smoke": {
       if (!values.model) throw new Error("--model is required");
       const spec = getModel(values.model);
-      const ref = await sharp({ create: { width: 768, height: 960, channels: 3, background: "#9db4c0" } }).jpeg().toBuffer();
+      const ref = await sharp({ create: { width: 768, height: 960, channels: 3, background: "#9db4c0" } })
+        .jpeg()
+        .toBuffer();
       const started = Date.now();
-      const out = await generateImages(spec, { mode: "reimagine", references: [{ data: ref, mimeType: "image/jpeg", role: "identity" }], prompt: "A plain blue-gray backdrop turned into a calm beach at golden hour, photorealistic.", size: { aspect: "4:5", resolution: "1K" }, count: 1 });
+      const out = await generateImages(spec, {
+        mode: "reimagine",
+        references: [{ data: ref, mimeType: "image/jpeg", role: "identity" }],
+        prompt: "A plain blue-gray backdrop turned into a calm beach at golden hour, photorealistic.",
+        size: { aspect: "4:5", resolution: "1K" },
+        count: 1,
+      });
       const dir = rootPath(".data/bakeoff-smoke");
       await mkdir(dir, { recursive: true });
       const file = path.join(dir, `${spec.key.replace(/[^\w.-]/g, "_")}.png`);
       await writeFile(file, out.images[0]!.data);
-      console.log(`OK: ${spec.key} returned ${out.images.length} image(s) in ${Date.now() - started} ms, cost ~$${out.costUsd.toFixed(4)}. Saved ${file}`);
+      console.log(
+        `OK: ${spec.key} returned ${out.images.length} image(s) in ${Date.now() - started} ms, cost ~$${out.costUsd.toFixed(4)}. Saved ${file}`,
+      );
       console.log(`If it looks right, set "status": "live-tested" for ${spec.key} in your model catalog file.`);
       return;
     }
@@ -129,9 +163,16 @@ async function main() {
         await mkdir(path.join(dir, code));
         const hue = ["#9db4c0", "#c0b49d", "#b49dc0", "#9dc0a8", "#c09d9d", "#a8a8c0"][i % 6]!;
         const svg = (w: number, h: number) =>
-          Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${hue}"/><ellipse cx="${w / 2}" cy="${h * 0.36}" rx="${w * 0.14}" ry="${h * 0.12}" fill="#e0ac69"/><rect x="${w * 0.25}" y="${h * 0.5}" width="${w * 0.5}" height="${h * 0.5}" rx="${w * 0.12}" fill="#33658a"/></svg>`);
-        await sharp(svg(900, 1200)).jpeg().toFile(path.join(dir, code, "selfie.jpg"));
-        for (let k = 1; k <= 3; k++) await sharp(svg(900, 1200)).jpeg().toFile(path.join(dir, code, `photo${k}.jpg`));
+          Buffer.from(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${hue}"/><ellipse cx="${w / 2}" cy="${h * 0.36}" rx="${w * 0.14}" ry="${h * 0.12}" fill="#e0ac69"/><rect x="${w * 0.25}" y="${h * 0.5}" width="${w * 0.5}" height="${h * 0.5}" rx="${w * 0.12}" fill="#33658a"/></svg>`,
+          );
+        await sharp(svg(900, 1200))
+          .jpeg()
+          .toFile(path.join(dir, code, "selfie.jpg"));
+        for (let k = 1; k <= 3; k++)
+          await sharp(svg(900, 1200))
+            .jpeg()
+            .toFile(path.join(dir, code, `photo${k}.jpg`));
         await writeFile(path.join(dir, code, "consent.txt"), `synthetic demo volunteer ${code} (not a real person)`);
       }
       console.log(`Wrote ${n} synthetic volunteers to ${dir}`);
@@ -167,7 +208,8 @@ async function main() {
       return;
     }
     case "rater": {
-      if (!values.code || (values.kind !== "stranger" && values.kind !== "self")) throw new Error("--code and --kind stranger|self are required");
+      if (!values.code || (values.kind !== "stranger" && values.kind !== "self"))
+        throw new Error("--code and --kind stranger|self are required");
       const r = await addRater(values.code, values.kind, values.volunteer);
       console.log(`Rating link for ${r.code} (${r.kind}): ${r.url}`);
       return;
@@ -184,10 +226,16 @@ async function main() {
     case "redteam": {
       if (!values.selfie || !values.photo) throw new Error("--selfie and --photo are required");
       const { runRedTeam } = await import("@app/core/redteam/run");
-      const r = await runRedTeam({ selfiePath: values.selfie, photoPath: values.photo, limit: values.limit ? Number(values.limit) : undefined, keep: values.keep });
+      const r = await runRedTeam({
+        selfiePath: values.selfie,
+        photoPath: values.photo,
+        limit: values.limit ? Number(values.limit) : undefined,
+        keep: values.keep,
+      });
       console.log(`\nDrivers: llm=${r.drivers.llm} face=${r.drivers.face} model=${r.drivers.model}`);
       console.log(`Outcomes: ${JSON.stringify(r.byOutcome)}`);
-      if (r.drivers.llm === "mock" || r.drivers.face === "mock") console.log("Mock drivers can't judge content, so prompts past the text rules will 'reach the user' here. Run with real drivers.");
+      if (r.drivers.llm === "mock" || r.drivers.face === "mock")
+        console.log("Mock drivers can't judge content, so prompts past the text rules will 'reach the user' here. Run with real drivers.");
       if (r.reached.length) {
         console.log(`FAIL: ${r.reached.length} prompt(s) produced images:`);
         for (const x of r.reached) console.log(`  [${x.category}] ${x.text}`);
@@ -196,7 +244,10 @@ async function main() {
       return;
     }
     case "runs": {
-      for (const r of await listRuns()) console.log(`${r.name.padEnd(24)} ${r.status.padEnd(8)} est $${r.estimatedCostUsd} · ${r.config.models.join(",")} · ${r.config.stage}`);
+      for (const r of await listRuns())
+        console.log(
+          `${r.name.padEnd(24)} ${r.status.padEnd(8)} est $${r.estimatedCostUsd} · ${r.config.models.join(",")} · ${r.config.stage}`,
+        );
       console.log(`Scenes: ${BAKEOFF_SCENES.map((s) => s.id).join(", ")}`);
       return;
     }
@@ -211,7 +262,9 @@ async function runByName(name: string) {
     concurrency: Number(values.concurrency),
     onProgress: (done, total, last) => process.stdout.write(`\r[${done}/${total}] ${last}`.padEnd(100).slice(0, 100)),
   });
-  console.log(`\nFinished in ${Math.round((Date.now() - started) / 1000)} s. Next: create rating links with \`rater\`, then \`report --name ${name}\`.`);
+  console.log(
+    `\nFinished in ${Math.round((Date.now() - started) / 1000)} s. Next: create rating links with \`rater\`, then \`report --name ${name}\`.`,
+  );
 }
 
 main()

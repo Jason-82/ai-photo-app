@@ -16,11 +16,19 @@ function deadline(dueAt: Date) {
 
 export default async function TakedownQueue() {
   const open = await openTakedowns();
-  const recent = await getDb().select().from(takedownRequests).where(inArray(takedownRequests.status, ["removed", "rejected"])).orderBy(desc(takedownRequests.resolvedAt)).limit(20);
+  const recent = await getDb()
+    .select()
+    .from(takedownRequests)
+    .where(inArray(takedownRequests.status, ["removed", "rejected"]))
+    .orderBy(desc(takedownRequests.resolvedAt))
+    .limit(20);
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Takedown queue</h1>
-      <p className="text-sm text-muted">Each request must be resolved within 48 hours of receipt. Removal deletes the image and known copies (including refinements made from it) and blocks its hash.</p>
+      <p className="text-sm text-muted">
+        Each request must be resolved within 48 hours of receipt. Removal deletes the image and known copies (including refinements made
+        from it) and blocks its hash.
+      </p>
       <Card className="overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead className="text-left text-muted">

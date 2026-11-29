@@ -48,7 +48,12 @@ export function decide(args: {
   settings: PipelineSettings;
 }): Omit<ScoreResult, "judge"> {
   const s = args.settings;
-  const policy = { tags: args.tags, minConfidence: s.moderationMinConfidence, allowSwimwear: s.allowSwimwear, allowKissing: s.allowKissing };
+  const policy = {
+    tags: args.tags,
+    minConfidence: s.moderationMinConfidence,
+    allowSwimwear: s.allowSwimwear,
+    allowKissing: s.allowKissing,
+  };
   const like = evaluateLikeness(args.cmpFaces, { likenessThreshold: s.likenessThreshold, cloneThreshold: s.cloneThreshold });
   const reasons = [...like.reasons];
 
@@ -112,8 +117,25 @@ export async function scoreCandidate(input: ScoreInput, ctx?: CallContext): Prom
     t("celebrity", () => face.recognizeCelebrities(analysis)),
     input.skipJudge
       ? Promise.resolve(undefined)
-      : getLlm().judge({ image: analysis, sceneDescription: input.sceneDescription, expectedPeople: 1 + input.companions.count, companionPlacement: input.companions.placement }, ctx),
+      : getLlm().judge(
+          {
+            image: analysis,
+            sceneDescription: input.sceneDescription,
+            expectedPeople: 1 + input.companions.count,
+            companionPlacement: input.companions.placement,
+          },
+          ctx,
+        ),
   ]);
-  const result = decide({ cmpFaces: cmp.faces, faces, labels, celebrities, judge, tags: input.tags, companions: input.companions, settings: input.settings });
+  const result = decide({
+    cmpFaces: cmp.faces,
+    faces,
+    labels,
+    celebrities,
+    judge,
+    tags: input.tags,
+    companions: input.companions,
+    settings: input.settings,
+  });
   return { ...result, judge };
 }

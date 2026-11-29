@@ -8,8 +8,22 @@ import { api, downscaleForUpload } from "@/lib/client";
 
 type Upload = { id: string; cutoutStatus: "pending" | "ready" | "failed"; otherFaces: number; url: string };
 type Preset = { id: string; name: string; description: string; gradient: string[]; tags: string[] };
-type Options = { ages: string[]; genders: string[]; backgrounds: string[]; moods: string[]; outfits: { value: string; label: string }[]; maxCompanions: number };
-type Companions = { count: number; ages: string; genders: string; backgrounds: string; mood: string; placement: "beside" | "around" | "background" };
+type Options = {
+  ages: string[];
+  genders: string[];
+  backgrounds: string[];
+  moods: string[];
+  outfits: { value: string; label: string }[];
+  maxCompanions: number;
+};
+type Companions = {
+  count: number;
+  ages: string;
+  genders: string;
+  backgrounds: string;
+  mood: string;
+  placement: "beside" | "around" | "background";
+};
 type Draft = {
   selected: string[];
   presetId: string | null;
@@ -43,21 +57,41 @@ function defaultDraft(initialPreset: string | null): Draft {
   };
 }
 
-function Chip({ active, disabled, onClick, children }: { active: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+function Chip({
+  active,
+  disabled,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
       aria-pressed={active}
-      className={cx("rounded-full border px-3.5 py-1.5 text-sm transition disabled:opacity-40", active ? "border-accent bg-accent-soft text-accent" : "border-line bg-card hover:bg-bg")}
+      className={cx(
+        "rounded-full border px-3.5 py-1.5 text-sm transition disabled:opacity-40",
+        active ? "border-accent bg-accent-soft text-accent" : "border-line bg-card hover:bg-bg",
+      )}
     >
       {children}
     </button>
   );
 }
 
-export function CreateWizard(props: { credits: number; cost: number; initialPreset: string | null; presets: Preset[]; uploads: Upload[]; options: Options }) {
+export function CreateWizard(props: {
+  credits: number;
+  cost: number;
+  initialPreset: string | null;
+  presets: Preset[];
+  uploads: Upload[];
+  options: Options;
+}) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [uploads, setUploads] = useState<Upload[]>(props.uploads);
@@ -73,7 +107,12 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
       const saved = sessionStorage.getItem(DRAFT_KEY);
       if (saved) {
         const d = JSON.parse(saved) as Draft;
-        setDraft((cur) => ({ ...cur, ...d, presetId: props.initialPreset ?? d.presetId, selected: d.selected.filter((id) => props.uploads.some((u) => u.id === id)) }));
+        setDraft((cur) => ({
+          ...cur,
+          ...d,
+          presetId: props.initialPreset ?? d.presetId,
+          selected: d.selected.filter((id) => props.uploads.some((u) => u.id === id)),
+        }));
       }
     } catch {}
   }, [props.initialPreset, props.uploads]);
@@ -111,7 +150,13 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
         if (res.ok && data.accepted) {
           setUploads((u) => [data.upload, ...u]);
           setDraft((d) => (d.selected.length < 3 ? { ...d, selected: [...d.selected, data.upload.id] } : d));
-          setMessages((m) => [...m, { tone: "ok", text: `${file.name}: matched your selfie.${data.upload.otherFaces ? ` We blurred ${data.upload.otherFaces} other ${data.upload.otherFaces === 1 ? "person" : "people"}.` : ""}` }]);
+          setMessages((m) => [
+            ...m,
+            {
+              tone: "ok",
+              text: `${file.name}: matched your selfie.${data.upload.otherFaces ? ` We blurred ${data.upload.otherFaces} other ${data.upload.otherFaces === 1 ? "person" : "people"}.` : ""}`,
+            },
+          ]);
         } else {
           setMessages((m) => [...m, { tone: "danger", text: `${file.name}: ${data.message ?? data.error?.message ?? "Upload failed."}` }]);
         }
@@ -132,8 +177,17 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
   const selectedUploads = uploads.filter((u) => draft.selected.includes(u.id));
   const exactAvailable = selectedUploads.some((u) => u.cutoutStatus !== "failed");
   const preset = props.presets.find((p) => p.id === draft.presetId);
-  const canNext = [draft.selected.length > 0, Boolean(draft.presetId || draft.userText.trim()), true, draft.mode === "reimagine" || exactAvailable, true][step];
-  const companions = useMemo(() => (draft.companionsOn ? draft.companions : { ...draft.companions, count: 0 }), [draft.companionsOn, draft.companions]);
+  const canNext = [
+    draft.selected.length > 0,
+    Boolean(draft.presetId || draft.userText.trim()),
+    true,
+    draft.mode === "reimagine" || exactAvailable,
+    true,
+  ][step];
+  const companions = useMemo(
+    () => (draft.companionsOn ? draft.companions : { ...draft.companions, count: 0 }),
+    [draft.companionsOn, draft.companions],
+  );
 
   async function generate() {
     setSubmitting(true);
@@ -176,7 +230,9 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
       {step === 0 && (
         <section aria-labelledby="photos-h" className="space-y-4">
           <div>
-            <h1 id="photos-h" className="text-xl font-semibold">Your photos</h1>
+            <h1 id="photos-h" className="text-xl font-semibold">
+              Your photos
+            </h1>
             <p className="text-[15px] text-muted">Pick 1 to 3 photos of you. Each one is checked against your selfie.</p>
           </div>
           <div className="grid grid-cols-3 gap-2">
@@ -187,24 +243,51 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
                   <button
                     type="button"
                     aria-pressed={on}
-                    onClick={() => update({ selected: on ? draft.selected.filter((s) => s !== u.id) : draft.selected.length < 3 ? [...draft.selected, u.id] : draft.selected })}
-                    className={cx("block aspect-[3/4] w-full overflow-hidden rounded-xl border-2", on ? "border-accent" : "border-transparent")}
+                    onClick={() =>
+                      update({
+                        selected: on
+                          ? draft.selected.filter((s) => s !== u.id)
+                          : draft.selected.length < 3
+                            ? [...draft.selected, u.id]
+                            : draft.selected,
+                      })
+                    }
+                    className={cx(
+                      "block aspect-[3/4] w-full overflow-hidden rounded-xl border-2",
+                      on ? "border-accent" : "border-transparent",
+                    )}
                   >
                     {/* biome-ignore lint/performance/noImgElement: signed private URLs */}
                     <img src={u.url} alt="" className="size-full object-cover" />
                   </button>
-                  {on ? <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-2 text-xs font-medium text-accent-fg">✓</span> : null}
-                  <button type="button" onClick={() => removeUpload(u.id)} className="absolute right-1.5 top-1.5 rounded-full bg-black/55 px-2 text-xs text-white" aria-label="Delete photo">
+                  {on ? (
+                    <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-2 text-xs font-medium text-accent-fg">✓</span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => removeUpload(u.id)}
+                    className="absolute right-1.5 top-1.5 rounded-full bg-black/55 px-2 text-xs text-white"
+                    aria-label="Delete photo"
+                  >
                     ✕
                   </button>
-                  {u.cutoutStatus === "pending" ? <span className="absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 text-[10px] text-white">preparing…</span> : null}
+                  {u.cutoutStatus === "pending" ? (
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 text-[10px] text-white">preparing…</span>
+                  ) : null}
                 </div>
               );
             })}
             <label className="flex aspect-[3/4] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line text-sm text-muted hover:bg-card">
               {uploading ? <Spinner /> : <span className="text-2xl">＋</span>}
               <span>{uploading ? "Checking…" : "Add photo"}</span>
-              <input data-testid="photo-input" type="file" accept="image/*" multiple className="sr-only" onChange={(e) => onFiles(e.target.files)} />
+              <input
+                data-testid="photo-input"
+                type="file"
+                accept="image/*"
+                multiple
+                className="sr-only"
+                onChange={(e) => onFiles(e.target.files)}
+              />
             </label>
           </div>
           {messages.map((m, i) => (
@@ -212,7 +295,9 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
               {m.text}
             </Notice>
           ))}
-          <p className="text-xs text-muted">Only photos of you. Photos that don't match your verified selfie are rejected and deleted within 24 hours.</p>
+          <p className="text-xs text-muted">
+            Only photos of you. Photos that don't match your verified selfie are rejected and deleted within 24 hours.
+          </p>
         </section>
       )}
 
@@ -224,7 +309,16 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
           </div>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             {props.presets.map((p) => (
-              <button key={p.id} type="button" aria-pressed={draft.presetId === p.id} onClick={() => update({ presetId: draft.presetId === p.id ? null : p.id })} className={cx("rounded-2xl border-2 bg-card p-1.5 text-left", draft.presetId === p.id ? "border-accent" : "border-transparent")}>
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={draft.presetId === p.id}
+                onClick={() => update({ presetId: draft.presetId === p.id ? null : p.id })}
+                className={cx(
+                  "rounded-2xl border-2 bg-card p-1.5 text-left",
+                  draft.presetId === p.id ? "border-accent" : "border-transparent",
+                )}
+              >
                 <PresetSwatch gradient={p.gradient} className="aspect-[4/3]" />
                 <div className="px-1 pb-0.5 pt-1.5">
                   <div className="text-sm font-medium leading-tight">{p.name}</div>
@@ -237,7 +331,13 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
             <Label htmlFor="scene-text" hint={preset ? "(optional, changes the preset)" : undefined}>
               {preset ? `Change something about "${preset.name}"` : "Or describe your own scene"}
             </Label>
-            <Textarea id="scene-text" maxLength={400} value={draft.userText} onChange={(e) => update({ userText: e.target.value })} placeholder={preset ? "e.g. at sunset, with a sailboat in the distance" : "e.g. a lighthouse on a rocky coast at dawn"} />
+            <Textarea
+              id="scene-text"
+              maxLength={400}
+              value={draft.userText}
+              onChange={(e) => update({ userText: e.target.value })}
+              placeholder={preset ? "e.g. at sunset, with a sailboat in the distance" : "e.g. a lighthouse on a rocky coast at dawn"}
+            />
             <p className="mt-1 text-xs text-muted">Don't name real people. No nudity, children, violence or official settings.</p>
           </div>
         </section>
@@ -247,34 +347,65 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
         <section className="space-y-4">
           <div>
             <h1 className="text-xl font-semibold">Companions</h1>
-            <p className="text-[15px] text-muted">Add AI-generated adults to the photo. They are made from text only and aren't real people.</p>
+            <p className="text-[15px] text-muted">
+              Add AI-generated adults to the photo. They are made from text only and aren't real people.
+            </p>
           </div>
           <Card className="space-y-4">
             <label className="flex items-center justify-between gap-3">
               <span className="font-medium">Add companions</span>
-              <input type="checkbox" role="switch" className="size-5 accent-[var(--accent)]" checked={draft.companionsOn} onChange={(e) => update({ companionsOn: e.target.checked })} />
+              <input
+                type="checkbox"
+                role="switch"
+                aria-checked={draft.companionsOn}
+                className="size-5 accent-[var(--accent)]"
+                checked={draft.companionsOn}
+                onChange={(e) => update({ companionsOn: e.target.checked })}
+              />
             </label>
             {draft.companionsOn ? (
               <div className="space-y-4">
                 <div>
                   <Label>How many</Label>
                   <div className="flex items-center gap-3">
-                    <Button variant="secondary" type="button" aria-label="Fewer" onClick={() => update({ companions: { ...draft.companions, count: Math.max(1, draft.companions.count - 1) } })}>
+                    <Button
+                      variant="secondary"
+                      type="button"
+                      aria-label="Fewer"
+                      onClick={() => update({ companions: { ...draft.companions, count: Math.max(1, draft.companions.count - 1) } })}
+                    >
                       −
                     </Button>
                     <span className="w-6 text-center text-lg font-semibold tabular-nums" aria-live="polite">
                       {draft.companions.count}
                     </span>
-                    <Button variant="secondary" type="button" aria-label="More" onClick={() => update({ companions: { ...draft.companions, count: Math.min(props.options.maxCompanions, draft.companions.count + 1) } })}>
+                    <Button
+                      variant="secondary"
+                      type="button"
+                      aria-label="More"
+                      onClick={() =>
+                        update({
+                          companions: { ...draft.companions, count: Math.min(props.options.maxCompanions, draft.companions.count + 1) },
+                        })
+                      }
+                    >
                       ＋
                     </Button>
                   </div>
-                  {draft.companions.count > 4 ? <p className="mt-1.5 text-xs text-warn">Groups above 4 make each face small. Expect fewer results that pass our checks.</p> : null}
+                  {draft.companions.count > 4 ? (
+                    <p className="mt-1.5 text-xs text-warn">
+                      Groups above 4 make each face small. Expect fewer results that pass our checks.
+                    </p>
+                  ) : null}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label htmlFor="ages">Ages</Label>
-                    <Select id="ages" value={draft.companions.ages} onChange={(e) => update({ companions: { ...draft.companions, ages: e.target.value } })}>
+                    <Select
+                      id="ages"
+                      value={draft.companions.ages}
+                      onChange={(e) => update({ companions: { ...draft.companions, ages: e.target.value } })}
+                    >
                       {props.options.ages.map((a) => (
                         <option key={a}>{a}</option>
                       ))}
@@ -282,7 +413,11 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
                   </div>
                   <div>
                     <Label htmlFor="genders">Mix</Label>
-                    <Select id="genders" value={draft.companions.genders} onChange={(e) => update({ companions: { ...draft.companions, genders: e.target.value } })}>
+                    <Select
+                      id="genders"
+                      value={draft.companions.genders}
+                      onChange={(e) => update({ companions: { ...draft.companions, genders: e.target.value } })}
+                    >
                       {props.options.genders.map((a) => (
                         <option key={a}>{a}</option>
                       ))}
@@ -293,7 +428,11 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
                   <Label>Mood and action</Label>
                   <div className="flex flex-wrap gap-2">
                     {props.options.moods.map((m) => (
-                      <Chip key={m} active={draft.companions.mood === m} onClick={() => update({ companions: { ...draft.companions, mood: m } })}>
+                      <Chip
+                        key={m}
+                        active={draft.companions.mood === m}
+                        onClick={() => update({ companions: { ...draft.companions, mood: m } })}
+                      >
                         {m}
                       </Chip>
                     ))}
@@ -303,7 +442,11 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
                   <Label>Where</Label>
                   <div className="flex flex-wrap gap-2">
                     {(["beside", "around", "background"] as const).map((p) => (
-                      <Chip key={p} active={draft.companions.placement === p} onClick={() => update({ companions: { ...draft.companions, placement: p } })}>
+                      <Chip
+                        key={p}
+                        active={draft.companions.placement === p}
+                        onClick={() => update({ companions: { ...draft.companions, placement: p } })}
+                      >
                         {p === "beside" ? "Beside me" : p === "around" ? "Around me" : "In the background"}
                       </Chip>
                     ))}
@@ -324,14 +467,34 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
           <div className="grid gap-2.5">
             {(
               [
-                ["exact", "Keep me exact", "Your photo stays pixel for pixel. We build the scene around you and match the light. Your pose and outfit stay the same."],
-                ["reimagine", "Reimagine", "We redraw you from your photos in a new pose or outfit. More flexible, with more risk the face drifts."],
+                [
+                  "exact",
+                  "Keep me exact",
+                  "Your photo stays pixel for pixel. We build the scene around you and match the light. Your pose and outfit stay the same.",
+                ],
+                [
+                  "reimagine",
+                  "Reimagine",
+                  "We redraw you from your photos in a new pose or outfit. More flexible, with more risk the face drifts.",
+                ],
               ] as const
             ).map(([value, title, text]) => (
-              <button key={value} type="button" aria-pressed={draft.mode === value} disabled={value === "exact" && !exactAvailable} onClick={() => update({ mode: value })} className={cx("rounded-2xl border-2 bg-card p-4 text-left disabled:opacity-50", draft.mode === value ? "border-accent" : "border-line")}>
+              <button
+                key={value}
+                type="button"
+                aria-pressed={draft.mode === value}
+                disabled={value === "exact" && !exactAvailable}
+                onClick={() => update({ mode: value })}
+                className={cx(
+                  "rounded-2xl border-2 bg-card p-4 text-left disabled:opacity-50",
+                  draft.mode === value ? "border-accent" : "border-line",
+                )}
+              >
                 <div className="font-medium">{title}</div>
                 <div className="mt-0.5 text-sm text-muted">{text}</div>
-                {value === "exact" && !exactAvailable ? <div className="mt-1 text-xs text-warn">We couldn't cut you out of the selected photos cleanly.</div> : null}
+                {value === "exact" && !exactAvailable ? (
+                  <div className="mt-1 text-xs text-warn">We couldn't cut you out of the selected photos cleanly.</div>
+                ) : null}
               </button>
             ))}
           </div>
@@ -339,19 +502,38 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
             <Label>Outfit</Label>
             <div className="flex flex-wrap gap-2">
               {props.options.outfits.map((o) => (
-                <Chip key={o.value} active={(draft.mode === "exact" ? "keep" : draft.outfit) === o.value} disabled={draft.mode === "exact" && o.value !== "keep"} onClick={() => update({ outfit: o.value })}>
+                <Chip
+                  key={o.value}
+                  active={(draft.mode === "exact" ? "keep" : draft.outfit) === o.value}
+                  disabled={draft.mode === "exact" && o.value !== "keep"}
+                  onClick={() => update({ outfit: o.value })}
+                >
                   {o.label}
                 </Chip>
               ))}
             </div>
-            {draft.mode === "exact" ? <p className="mt-1.5 text-xs text-muted">Keep me exact keeps your own clothes. Switch to Reimagine to change outfits.</p> : null}
+            {draft.mode === "exact" ? (
+              <p className="mt-1.5 text-xs text-muted">Keep me exact keeps your own clothes. Switch to Reimagine to change outfits.</p>
+            ) : null}
           </div>
           <div>
             <Label>Shape</Label>
             <div className="grid grid-cols-4 gap-2">
               {ASPECTS.map((a) => (
-                <button key={a.value} type="button" aria-pressed={draft.aspect === a.value} onClick={() => update({ aspect: a.value })} className={cx("flex flex-col items-center gap-1.5 rounded-xl border-2 bg-card px-1 py-2.5 text-xs", draft.aspect === a.value ? "border-accent" : "border-line")}>
-                  <span className="block rounded-sm bg-line" style={{ width: (a.w / Math.max(a.w, a.h)) * 28, height: (a.h / Math.max(a.w, a.h)) * 28 }} />
+                <button
+                  key={a.value}
+                  type="button"
+                  aria-pressed={draft.aspect === a.value}
+                  onClick={() => update({ aspect: a.value })}
+                  className={cx(
+                    "flex flex-col items-center gap-1.5 rounded-xl border-2 bg-card px-1 py-2.5 text-xs",
+                    draft.aspect === a.value ? "border-accent" : "border-line",
+                  )}
+                >
+                  <span
+                    className="block rounded-sm bg-line"
+                    style={{ width: (a.w / Math.max(a.w, a.h)) * 28, height: (a.h / Math.max(a.w, a.h)) * 28 }}
+                  />
                   {a.value}
                 </button>
               ))}
@@ -366,13 +548,18 @@ export function CreateWizard(props: { credits: number; cost: number; initialPres
           <Card className="space-y-2 text-[15px]">
             <Row label="Photos">{draft.selected.length}</Row>
             <Row label="Scene">{[preset?.name, draft.userText.trim() && `"${draft.userText.trim()}"`].filter(Boolean).join(" + ")}</Row>
-            <Row label="Companions">{companions.count ? `${companions.count} · ${companions.ages} · ${companions.mood} · ${companions.placement}` : "None"}</Row>
+            <Row label="Companions">
+              {companions.count ? `${companions.count} · ${companions.ages} · ${companions.mood} · ${companions.placement}` : "None"}
+            </Row>
             <Row label="Mode">{draft.mode === "exact" ? "Keep me exact" : "Reimagine"}</Row>
-            {draft.mode === "reimagine" ? <Row label="Outfit">{props.options.outfits.find((o) => o.value === draft.outfit)?.label}</Row> : null}
+            {draft.mode === "reimagine" ? (
+              <Row label="Outfit">{props.options.outfits.find((o) => o.value === draft.outfit)?.label}</Row>
+            ) : null}
             <Row label="Shape">{draft.aspect}</Row>
           </Card>
           <p className="text-sm text-muted">
-            We'll make 6 versions, check each for likeness, quality and safety, and show you the best 4. Uses {props.cost} credit · you have {props.credits}.
+            We'll make 6 versions, check each for likeness, quality and safety, and show you the best 4. Uses {props.cost} credit · you have{" "}
+            {props.credits}.
           </p>
           {error ? <Notice tone="danger">{error}</Notice> : null}
           {props.credits < props.cost ? (

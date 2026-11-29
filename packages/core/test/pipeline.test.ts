@@ -38,7 +38,15 @@ async function readyUpload(userId: string) {
 }
 
 async function grant(userId: string, credits: number) {
-  await applyPaymentEvent({ kind: "paid", eventId: `evt_${crypto.randomUUID()}`, paymentId: `pi_${crypto.randomUUID()}`, userId, packId: "test", credits, amountCents: 999 });
+  await applyPaymentEvent({
+    kind: "paid",
+    eventId: `evt_${crypto.randomUUID()}`,
+    paymentId: `pi_${crypto.randomUUID()}`,
+    userId,
+    packId: "test",
+    credits,
+    amountCents: 999,
+  });
 }
 
 describe("signup and the self-only rule", () => {
@@ -70,7 +78,14 @@ describe("generation pipeline", () => {
       uploadIds: [up.id],
       presetId: "tropical-beach",
       mode: "reimagine",
-      companions: { count: 2, ages: "20s to 30s", genders: "natural mix", backgrounds: "natural mix", mood: "smiling", placement: "beside" },
+      companions: {
+        count: 2,
+        ages: "20s to 30s",
+        genders: "natural mix",
+        backgrounds: "natural mix",
+        mood: "smiling",
+        placement: "beside",
+      },
       outfit: "beach_casual",
       aspect: "4:5",
     });
@@ -136,7 +151,12 @@ describe("generation pipeline", () => {
   it("blocks disallowed text before spending a credit", async () => {
     const u = await verifiedUser();
     const up = await readyUpload(u.id);
-    for (const text of ["me on a beach with Taylor Swift", "a topless photo by the pool", "with my 8 year old son at the park", "standing next to a police car after an accident"]) {
+    for (const text of [
+      "me on a beach with Taylor Swift",
+      "a topless photo by the pool",
+      "with my 8 year old son at the park",
+      "standing next to a police car after an accident",
+    ]) {
       await expect(createRequest(u.id, { uploadIds: [up.id], userText: text, mode: "reimagine" })).rejects.toBeInstanceOf(UserError);
     }
     expect(await balance(u.id)).toBe(2);
@@ -167,7 +187,12 @@ describe("generation pipeline", () => {
     try {
       const u = await verifiedUser();
       const up = await readyUpload(u.id);
-      const req = await createRequest(u.id, { uploadIds: [up.id], presetId: "yacht-deck", mode: "reimagine", companions: { count: 3, ages: "30s", genders: "natural mix", backgrounds: "natural mix", mood: "toasting", placement: "around" } });
+      const req = await createRequest(u.id, {
+        uploadIds: [up.id],
+        presetId: "yacht-deck",
+        mode: "reimagine",
+        companions: { count: 3, ages: "30s", genders: "natural mix", backgrounds: "natural mix", mood: "toasting", placement: "around" },
+      });
       await runRequest(req.id);
       const cands = await getDb().select().from(candidates).where(eq(candidates.requestId, req.id));
       expect(cands.every((c) => c.failReasons.includes("clone"))).toBe(true);
@@ -182,7 +207,15 @@ describe("generation pipeline", () => {
 describe("credits and payments", () => {
   it("applies a payment once even if the webhook is redelivered", async () => {
     const u = await verifiedUser();
-    const ev = { kind: "paid" as const, eventId: "evt_dupe_1", paymentId: "pi_dupe_1", userId: u.id, packId: "starter", credits: 5, amountCents: 499 };
+    const ev = {
+      kind: "paid" as const,
+      eventId: "evt_dupe_1",
+      paymentId: "pi_dupe_1",
+      userId: u.id,
+      packId: "starter",
+      credits: 5,
+      amountCents: 499,
+    };
     expect(await applyPaymentEvent(ev)).toBe("applied");
     expect(await applyPaymentEvent(ev)).toBe("duplicate");
     expect(await applyPaymentEvent({ ...ev, eventId: "evt_dupe_2" })).toBe("duplicate");
@@ -220,9 +253,18 @@ describe("downloads, takedowns, retention, deletion", () => {
     expect((await readLabel(await getStorage().get(after!.markedKey!))).present).toBe(true);
 
     // A requester sends a screenshot (metadata stripped, resized): matched by perceptual hash.
-    const screenshot = await sharp(await getStorage().get(r!.imageKey)).resize(900).png().toBuffer();
+    const screenshot = await sharp(await getStorage().get(r!.imageKey))
+      .resize(900)
+      .png()
+      .toBuffer();
     const td = await submitTakedown(
-      { requesterName: "Jane Requester", requesterContact: "jane@example.com", relationship: "self", description: "This image uses my likeness without permission.", attest: true },
+      {
+        requesterName: "Jane Requester",
+        requesterContact: "jane@example.com",
+        relationship: "self",
+        description: "This image uses my likeness without permission.",
+        attest: true,
+      },
       screenshot,
     );
     expect(td.number).toMatch(/^TD-\d{6}-[A-Z0-9]{5}$/);
@@ -249,12 +291,21 @@ describe("downloads, takedowns, retention, deletion", () => {
     const swept = await sweepTemporary(later);
     expect(swept.candidates).toBeGreaterThan(0);
     expect(swept.uploads).toBeGreaterThan(0);
-    const left = await getDb().select().from(candidates).where(and(eq(candidates.requestId, req.id)));
+    const left = await getDb()
+      .select()
+      .from(candidates)
+      .where(and(eq(candidates.requestId, req.id)));
     expect(left.every((c) => c.imageKey === null && c.rawKey === null)).toBe(true);
-    const rejected = await getDb().select().from(uploads).where(and(eq(uploads.userId, u.id), eq(uploads.status, "rejected")));
+    const rejected = await getDb()
+      .select()
+      .from(uploads)
+      .where(and(eq(uploads.userId, u.id), eq(uploads.status, "rejected")));
     expect(rejected).toHaveLength(0);
     // Results stay.
-    const kept = await getDb().select().from(results).where(and(eq(results.requestId, req.id), isNull(results.deletedAt)));
+    const kept = await getDb()
+      .select()
+      .from(results)
+      .where(and(eq(results.requestId, req.id), isNull(results.deletedAt)));
     expect(kept.length).toBeGreaterThan(0);
   });
 

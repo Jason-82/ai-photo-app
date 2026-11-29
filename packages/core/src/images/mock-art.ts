@@ -53,7 +53,10 @@ export async function renderMockScene(input: MockSceneInput): Promise<Buffer> {
   const sunX = w * (0.2 + rand() * 0.6);
   const sunY = h * (0.12 + rand() * 0.15);
   const stars = night
-    ? Array.from({ length: 60 }, () => `<circle cx="${rand() * w}" cy="${rand() * h * 0.5}" r="${1 + rand() * 1.8}" fill="#fff" opacity="${0.4 + rand() * 0.6}"/>`).join("")
+    ? Array.from(
+        { length: 60 },
+        () => `<circle cx="${rand() * w}" cy="${rand() * h * 0.5}" r="${1 + rand() * 1.8}" fill="#fff" opacity="${0.4 + rand() * 0.6}"/>`,
+      ).join("")
     : "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
     <defs>
@@ -79,14 +82,14 @@ export async function overlaySubjectFromReference(scene: Buffer, reference: Buff
   const { width = 1024, height = 1024 } = await sharp(scene).metadata();
   const subjectH = Math.round(height * 0.6);
   const subjectW = Math.round(subjectH * 0.72);
-  const crop = await sharp(reference)
-    .resize(subjectW, subjectH, { fit: "cover", position: "attention" })
-    .png()
-    .toBuffer();
+  const crop = await sharp(reference).resize(subjectW, subjectH, { fit: "cover", position: "attention" }).png().toBuffer();
   const mask = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${subjectW}" height="${subjectH}"><defs><radialGradient id="g" cx="0.5" cy="0.45" r="0.6"><stop offset="0.72" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><ellipse cx="${subjectW / 2}" cy="${subjectH / 2}" rx="${subjectW / 2}" ry="${subjectH / 2}" fill="url(#g)"/></svg>`,
   );
-  const shaped = await sharp(crop).composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+  const shaped = await sharp(crop)
+    .composite([{ input: mask, blend: "dest-in" }])
+    .png()
+    .toBuffer();
   return sharp(scene)
     .composite([{ input: shaped, left: Math.round((width - subjectW) / 2), top: height - subjectH }])
     .png()
@@ -105,6 +108,11 @@ export async function keepMaskedPerson(scene: Buffer, base: Buffer, maskWhiteEdi
     rgba[i * 4 + 2] = rgb[i * 3 + 2]!;
     rgba[i * 4 + 3] = 255 - (editable[i] ?? 255);
   }
-  const person = await sharp(rgba, { raw: { width, height, channels: 4 } }).png().toBuffer();
-  return sharp(scene).composite([{ input: person }]).png().toBuffer();
+  const person = await sharp(rgba, { raw: { width, height, channels: 4 } })
+    .png()
+    .toBuffer();
+  return sharp(scene)
+    .composite([{ input: person }])
+    .png()
+    .toBuffer();
 }

@@ -1,6 +1,13 @@
 import { env } from "../../env";
 import { aspectSize } from "../../images/process";
-import { estimateCost, type GenerateRequest, type GenerateResult, type ImageModelDriver, type ModelSpec, ProviderBlockedError } from "../types";
+import {
+  estimateCost,
+  type GenerateRequest,
+  type GenerateResult,
+  type ImageModelDriver,
+  type ModelSpec,
+  ProviderBlockedError,
+} from "../types";
 import { fetchImage, getJson, postJson, sleep, toDataUri } from "./http";
 
 type QueueSubmit = { request_id: string; status_url: string; response_url: string };
@@ -48,7 +55,8 @@ export class FalDriver implements ImageModelDriver {
       const status = await getJson<QueueStatus>("fal", submit.status_url, headers, req.signal);
       if (status.status === "COMPLETED") {
         if (status.error) {
-          if (/content|safety|nsfw|policy/i.test(`${status.error_type} ${status.error}`)) throw new ProviderBlockedError("fal", status.error);
+          if (/content|safety|nsfw|policy/i.test(`${status.error_type} ${status.error}`))
+            throw new ProviderBlockedError("fal", status.error);
           throw new Error(`fal error: ${status.error}`);
         }
         break;

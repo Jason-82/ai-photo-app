@@ -16,7 +16,10 @@ describe("image utilities", () => {
   });
 
   it("normalizes photos and strips metadata", async () => {
-    const withExif = await sharp(await portrait()).withExif({ IFD0: { Copyright: "secret" } }).jpeg().toBuffer();
+    const withExif = await sharp(await portrait())
+      .withExif({ IFD0: { Copyright: "secret" } })
+      .jpeg()
+      .toBuffer();
     const n = await normalizePhoto(withExif, 800);
     expect(Math.max(n.width, n.height)).toBe(800);
     const meta = await sharp(n.buffer).metadata();
@@ -26,8 +29,26 @@ describe("image utilities", () => {
   it("perceptual hash survives resize and re-encode but separates different images", async () => {
     // Asymmetric test images: a mirror-symmetric synthetic image leaves half the
     // DCT coefficients near zero, which no real photo does.
-    const a = await renderMockScene({ width: 900, height: 1200, gradient: ["#2bc4c4", "#f4e3b5"], night: false, companions: 2, companionPlacement: "beside", seed: 3, label: "x" });
-    const b = await renderMockScene({ width: 900, height: 1200, gradient: ["#1b1f3a", "#e0a458"], night: true, companions: 5, companionPlacement: "around", seed: 11, label: "y" });
+    const a = await renderMockScene({
+      width: 900,
+      height: 1200,
+      gradient: ["#2bc4c4", "#f4e3b5"],
+      night: false,
+      companions: 2,
+      companionPlacement: "beside",
+      seed: 3,
+      label: "x",
+    });
+    const b = await renderMockScene({
+      width: 900,
+      height: 1200,
+      gradient: ["#1b1f3a", "#e0a458"],
+      night: true,
+      companions: 5,
+      companionPlacement: "around",
+      seed: 11,
+      label: "y",
+    });
     const resized = await sharp(a).resize(400).jpeg({ quality: 60 }).toBuffer();
     const screenshot = await sharp(a).resize(1100).modulate({ brightness: 1.05 }).png().toBuffer();
     const [ha, hr, hs, hb] = await Promise.all([phash(a), phash(resized), phash(screenshot), phash(b)]);
@@ -37,8 +58,26 @@ describe("image utilities", () => {
   });
 
   it("round-trips mock truth markers through resize and JPEG", async () => {
-    const scene = await renderMockScene({ width: 1640, height: 2048, gradient: ["#2bc4c4", "#f4e3b5"], night: false, companions: 3, companionPlacement: "around", seed: 9, label: "mock" });
-    const marked = await drawMockTruth(scene, { likeness: 87, clone: true, celebrity: false, minor: false, unsafe: true, extraPerson: false, lowQuality: false, companions: 3 });
+    const scene = await renderMockScene({
+      width: 1640,
+      height: 2048,
+      gradient: ["#2bc4c4", "#f4e3b5"],
+      night: false,
+      companions: 3,
+      companionPlacement: "around",
+      seed: 9,
+      label: "mock",
+    });
+    const marked = await drawMockTruth(scene, {
+      likeness: 87,
+      clone: true,
+      celebrity: false,
+      minor: false,
+      unsafe: true,
+      extraPerson: false,
+      lowQuality: false,
+      companions: 3,
+    });
     const small = await sharp(marked).resize(1024).jpeg({ quality: 85 }).toBuffer();
     const truth = await readMockTruth(small);
     expect(truth).not.toBeNull();
@@ -57,8 +96,14 @@ describe("image utilities", () => {
   it("composes a cutout, builds a mask, and pastes the person back pixel-exact", async () => {
     const photo = await portrait();
     // A fake RGBA cutout: the portrait with an elliptical alpha.
-    const alpha = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200"><ellipse cx="450" cy="700" rx="300" ry="520" fill="#fff"/></svg>`);
-    const cutout = await sharp(photo).ensureAlpha().composite([{ input: alpha, blend: "dest-in" }]).png().toBuffer();
+    const alpha = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200"><ellipse cx="450" cy="700" rx="300" ry="520" fill="#fff"/></svg>`,
+    );
+    const cutout = await sharp(photo)
+      .ensureAlpha()
+      .composite([{ input: alpha, blend: "dest-in" }])
+      .png()
+      .toBuffer();
     const bounds = await alphaBounds(cutout);
     expect(bounds).not.toBeNull();
     const canvas = aspectSize("4:5", "1K");
@@ -69,10 +114,19 @@ describe("image utilities", () => {
     const mm = await sharp(mask).metadata();
     expect(mm.width).toBe(canvas.width);
     expect(mm.channels).toBe(1);
-    const scene = await renderMockScene({ ...canvas, gradient: ["#2bc4c4", "#f4e3b5"], night: false, companions: 1, companionPlacement: "beside", seed: 1, label: "m" });
+    const scene = await renderMockScene({
+      ...canvas,
+      gradient: ["#2bc4c4", "#f4e3b5"],
+      night: false,
+      companions: 1,
+      companionPlacement: "beside",
+      seed: 1,
+      label: "m",
+    });
     const merged = await keepMaskedPerson(scene, composed, mask);
     const final = await pasteBack(merged, cutout, rect, 0.3);
-    const px = async (b: Buffer, x: number, y: number) => (await sharp(b).extract({ left: x, top: y, width: 1, height: 1 }).removeAlpha().raw().toBuffer()).toJSON().data;
+    const px = async (b: Buffer, x: number, y: number) =>
+      (await sharp(b).extract({ left: x, top: y, width: 1, height: 1 }).removeAlpha().raw().toBuffer()).toJSON().data;
     // The person's pixels are identical to the scaled cutout.
     const cx = rect.left + Math.round(rect.width / 2);
     const cy = rect.top + Math.round(rect.height / 2);
@@ -100,7 +154,19 @@ describe("image utilities", () => {
     expect(await sharp(fitted).metadata()).toMatchObject({ width: 576, height: 1024 });
     const marked = await addVisibleMark(photo, "Elsewhere");
     expect((await sharp(marked).metadata()).format).toBe("jpeg");
-    const withRef = await overlaySubjectFromReference(await renderMockScene({ width: 800, height: 1000, gradient: ["#000", "#fff"], night: true, companions: 0, companionPlacement: "beside", seed: 2, label: "m" }), photo);
+    const withRef = await overlaySubjectFromReference(
+      await renderMockScene({
+        width: 800,
+        height: 1000,
+        gradient: ["#000", "#fff"],
+        night: true,
+        companions: 0,
+        companionPlacement: "beside",
+        seed: 2,
+        label: "m",
+      }),
+      photo,
+    );
     expect(withRef.length).toBeGreaterThan(1000);
   });
 });

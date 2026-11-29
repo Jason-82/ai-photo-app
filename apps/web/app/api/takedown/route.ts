@@ -22,10 +22,12 @@ export const POST = route(async (req: NextRequest) => {
     throw new ApiError(429, "rate_limited", "Too many requests from this network. Email us instead.");
   }
   const form = await req.formData();
-  if (!(await verifyTurnstile(form.get("cf-turnstile-response") as string | null, ip))) throw new ApiError(400, "captcha", "Please complete the check.");
+  if (!(await verifyTurnstile(form.get("cf-turnstile-response") as string | null, ip)))
+    throw new ApiError(400, "captcha", "Please complete the check.");
   const evidenceFile = form.get("evidence");
   const evidence = evidenceFile instanceof Blob && evidenceFile.size > 0 ? Buffer.from(await evidenceFile.arrayBuffer()) : undefined;
-  if (evidence && evidence.length > env().UPLOAD_MAX_BYTES) throw new ApiError(413, "too_large", "That image is too large. The limit is 15 MB.");
+  if (evidence && evidence.length > env().UPLOAD_MAX_BYTES)
+    throw new ApiError(413, "too_large", "That image is too large. The limit is 15 MB.");
   const result = await submitTakedown(
     {
       requesterName: form.get("requesterName"),
