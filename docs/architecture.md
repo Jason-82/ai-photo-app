@@ -1,0 +1,69 @@
+# Architecture
+
+A Next.js web app (UI and API), a Node job worker, Postgres (data and job queue), and private object storage. Outside services sit behind drivers, as the spec asks, so models can be swapped by configuration.
+
+```
+browser ──► apps/web (Next.js)
+              │ creates rows, spends credits, enqueues jobs, serves signed links
+              ▼
+           Postgres ◄──► apps/worker (pg-boss)
+              ▲             │ runs the pipeline, cutouts, deletions, sweeps
+              │             ▼
+              └──── packages/core ──► image models, Rekognition, Claude, BiRefNet,
+                                     Stripe, email, S3 (each behind a driver)
+```
+
+## Request lifecycle (the spec's seven steps)
+
+| Step | Where | Notes |
+|---|---|---|
+| 1. Check the upload | `pipeline/uploads.ts` `processUpload` (synchronous, in the API) | Normalize (rotate, strip EXIF and GPS, cap at 2048 px). Check the pHash blocklist, moderation, then CompareFaces against the selfie (≥ 95). Other faces are pixelated in the copy models receive. |
+| 2. Cut out the user | `runCutout` (worker job, right after upload) | Crop to the matched person, segment (BiRefNet), erase other faces from the alpha, trim. |
+| 3. Write the scene prompt | `pipeline/run.ts` `prepareScene` | Presets use curated text with no LLM call. Free text goes to the Claude writer (structured output, user text treated as data), and its output is re-checked by the deterministic rules. |
+| 4. Generate candidates | `produceCandidate` × 6 in parallel, with a batch deadline | Keep me exact: canvas, edit mask, background generation, then paste back the original pixels (optionally color-matched). Reimagine: references plus prompt. |
+| 5. Score | `pipeline/score.ts` | In parallel: CompareFaces (likeness and the clone check), DetectFaces (ages), moderation, celebrity recognition, and the Claude vision judge. `decide()` applies the policy. |
+| 6. Pick and label | `pipeline/deliver.ts` | Best four by rank. The optional model harmonization pass, with face paste-back, runs only for those four. Every file gets C2PA (full and preview); the optional watermark comes first. pHash is indexed for takedowns. |
+| 7. Refine | `createRefinement` → the same run with `kind = "refine"` | The chosen result is the base, the original references always come along, and likeness is always checked against the verified selfie. |
+
+If fewer than four pass, a second batch runs (`MAX_BATCHES`). Zero passes refunds the credit automatically. A request is idempotent: a retried job resumes and keeps candidates that already passed.
+
+## Drivers
+
+| Concern | Interface | Implementations |
+|---|---|---|
+| Image models | `models/types.ts` `ImageModelDriver`; `models/adapter.ts` `generateImages()` | mock, Gemini, OpenAI, OpenRouter, fal, BytePlus (Seedream), xAI. Catalog in `models/catalog.ts`, overridable via `MODEL_CATALOG_FILE`. |
+| Face and safety checks | `checks/types.ts` `FaceService` | Rekognition, mock |
+| Liveness | `LivenessService` | Rekognition Face Liveness (with Amplify in the browser), mock (camera snapshot) |
+| LLM | `llm/index.ts` `Llm` | Claude (structured outputs, low effort, server-side refusal fallback), mock |
+| Cutout | `cutout/index.ts` | mock, HTTP (services/cutout), fal BiRefNet |
+| Storage | `storage/index.ts` | S3 or R2 or MinIO, local (AES-GCM encrypted, HMAC-signed links) |
+| Payments | `payments/index.ts` | Stripe Checkout and webhooks, mock checkout |
+| Email | `email/index.ts` | Resend, dev mailbox |
+
+Every outside call goes through `telemetry.ts` `tracked()`, which writes provider, model, operation, status, latency and cost to `model_calls`.
+
+## Mock drivers
+
+The mock image model draws a placeholder scene and stamps a few color cells in a corner that tell the mock checks what to "find": likeness, clone, celebrity, minor, unsafe. Failure rates come from `MOCK_*` settings, so every path (second batch, partial results, refunds, flags) can be exercised without keys. Real photos have no cells and count as an ordinary matching face.
+
+## Data
+
+The schema is in `packages/core/src/db/schema.ts`; migrations are in `packages/core/drizzle/`. It has every table from the spec plus the additions explained in [spec-review.md](spec-review.md#architecture-data-model-and-api). Storage keys sit under `users/{id}/`, so deleting an account is one prefix delete.
+
+## Security notes
+
+- Sessions use Better Auth (magic link, Google, Apple) with HTTP-only cookies.
+- State-changing API calls check the request's origin.
+- All images are private: signed links expire after 10 minutes by default (5 minutes for downloads, 2 minutes for admin views).
+- Every staff view of a user image is written to `audit_log`.
+- Rate limits cover uploads, liveness attempts, sign-in emails and the public takedown form (optionally Cloudflare Turnstile).
+- In production the app refuses to start with mock drivers or default secrets.
+
+## Retention (worker, every 15 minutes)
+
+| Data | Rule | Code |
+|---|---|---|
+| Candidate images and rejected uploads | Deleted after 24 h | `retention/sweep.ts` `sweepTemporary` |
+| Selfie, face scores and uploads | Deleted after 12 months without activity; the user must re-verify | `sweepInactive` |
+| Takedown records | Deleted 3 years after resolution | `sweepTakedowns` |
+| Accounts | Deleted on request: storage prefix, then the user row (cascades) | `account.ts` |
