@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { env } from "../../env";
+import { maskBytes } from "../../images/compose";
 import { aspectSize } from "../../images/process";
 import { estimateCost, type GenerateRequest, type GenerateResult, type ImageModelDriver, type ModelSpec, ProviderBlockedError } from "../types";
 import { ProviderHttpError } from "./http";
@@ -49,12 +50,11 @@ export class OpenAIDriver implements ImageModelDriver {
     if (req.mask && req.base && spec.supportsMask) {
       // The mask must match the base image's format and size and have alpha: transparent = may edit.
       const { width = 1024, height = 1024 } = await sharp(req.base.data).metadata();
-      const keep = await sharp(req.mask).resize(width, height).grayscale().negate().raw().toBuffer();
-      const rgba = await sharp({ create: { width, height, channels: 3, background: "#000000" } })
-        .joinChannel(keep, { raw: { width, height, channels: 1 } })
-        .png()
-        .toBuffer();
-      form.set("mask", new Blob([new Uint8Array(rgba)], { type: "image/png" }), "mask.png");
+      const editable = await maskBytes(req.mask, width, height);
+      const rgba = Buffer.alloc(width * height * 4);
+      for (let i = 0; i < width * height; i++) rgba[i * 4 + 3] = 255 - (editable[i] ?? 255);
+      const png = await sharp(rgba, { raw: { width, height, channels: 4 } }).png().toBuffer();
+      form.set("mask", new Blob([new Uint8Array(png)], { type: "image/png" }), "mask.png");
     }
     const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { authorization: `Bearer ${key}` }, body: form, signal: req.signal });
     const text = await res.text();

@@ -11,12 +11,12 @@ import { z } from "zod";
 function loadRootEnv(): void {
   let dir = process.cwd();
   for (let i = 0; i < 6; i++) {
-    if (existsSync(path.join(dir, "pnpm-workspace.yaml"))) {
+    if (existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dir, "pnpm-workspace.yaml"))) {
       const files = process.env.NODE_ENV === "test" ? [".env.test", ".env"] : [".env"];
       for (const name of files) {
-        const file = path.join(dir, name);
-        if (!existsSync(file)) continue;
-        const parsed = parseEnv(readFileSync(file, "utf8"));
+        const file = path.join(/*turbopackIgnore: true*/ dir, name);
+        if (!existsSync(/*turbopackIgnore: true*/ file)) continue;
+        const parsed = parseEnv(readFileSync(/*turbopackIgnore: true*/ file, "utf8"));
         for (const [key, value] of Object.entries(parsed)) {
           if (process.env[key] === undefined) process.env[key] = value;
         }
@@ -185,7 +185,8 @@ export function env(): Env {
     throw new Error(`Invalid environment configuration: ${issues}`);
   }
   const value = parsed.data;
-  if (value.NODE_ENV === "production") assertProductionReady(value);
+  // `next build` runs with NODE_ENV=production but needs no runtime secrets; check at runtime instead.
+  if (value.NODE_ENV === "production" && process.env.NEXT_PHASE !== "phase-production-build") assertProductionReady(value);
   cached = value;
   return value;
 }
@@ -222,7 +223,7 @@ function assertProductionReady(e: Env): void {
 }
 
 export function rootPath(...parts: string[]): string {
-  return path.resolve(env().APP_ROOT_DIR, ...parts);
+  return path.resolve(/*turbopackIgnore: true*/ env().APP_ROOT_DIR, ...parts);
 }
 
 export function isDev(): boolean {

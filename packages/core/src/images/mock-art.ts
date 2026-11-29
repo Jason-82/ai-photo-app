@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { maskBytes } from "./compose";
 import { mulberry32 } from "./markers";
 
 /**
@@ -95,12 +96,15 @@ export async function overlaySubjectFromReference(scene: Buffer, reference: Buff
 /** Exact mode: keep the base canvas wherever the mask is black (the person). */
 export async function keepMaskedPerson(scene: Buffer, base: Buffer, maskWhiteEditable: Buffer): Promise<Buffer> {
   const { width = 1024, height = 1024 } = await sharp(scene).metadata();
-  const keepAlpha = await sharp(maskWhiteEditable).resize(width, height).grayscale().negate().toColourspace("b-w").raw().toBuffer();
-  const person = await sharp(base)
-    .resize(width, height)
-    .removeAlpha()
-    .joinChannel(keepAlpha, { raw: { width, height, channels: 1 } })
-    .png()
-    .toBuffer();
+  const editable = await maskBytes(maskWhiteEditable, width, height);
+  const rgb = await sharp(base).resize(width, height, { fit: "fill" }).removeAlpha().raw().toBuffer();
+  const rgba = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    rgba[i * 4] = rgb[i * 3]!;
+    rgba[i * 4 + 1] = rgb[i * 3 + 1]!;
+    rgba[i * 4 + 2] = rgb[i * 3 + 2]!;
+    rgba[i * 4 + 3] = 255 - (editable[i] ?? 255);
+  }
+  const person = await sharp(rgba, { raw: { width, height, channels: 4 } }).png().toBuffer();
   return sharp(scene).composite([{ input: person }]).png().toBuffer();
 }

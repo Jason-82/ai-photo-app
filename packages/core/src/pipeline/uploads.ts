@@ -6,7 +6,7 @@ import { getDb } from "../db/client";
 import { type FaceBox, flags, imageHashes, uploads } from "../db/schema";
 import { env } from "../env";
 import { NotFoundError, UserError } from "../errors";
-import { alphaBounds } from "../images/compose";
+import { alphaBounds, maskBytes } from "../images/compose";
 import { phash } from "../images/phash";
 import { expandBox, normalizePhoto, pixelateRegions } from "../images/process";
 import { enqueue, QUEUES } from "../queue";
@@ -163,10 +163,10 @@ export async function runCutout(uploadId: string): Promise<Upload> {
       if (erase.length) {
         const rects = erase.map((b) => `<rect x="${b.left * px.width}" y="${b.top * px.height}" width="${b.width * px.width}" height="${b.height * px.height}" fill="#000"/>`).join("");
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px.width}" height="${px.height}"><rect width="100%" height="100%" fill="#fff"/>${rects}</svg>`;
-        const keep = await sharp(Buffer.from(svg)).resize(px.width, px.height, { fit: "fill" }).extractChannel(0).raw().toBuffer();
-        const { data: alpha, info } = await sharp(rgba).ensureAlpha().extractChannel(3).raw().toBuffer({ resolveWithObject: true });
-        for (let i = 0; i < alpha.length; i++) alpha[i] = Math.min(alpha[i]!, keep[i] ?? 255);
-        rgba = await sharp(rgba).removeAlpha().joinChannel(alpha, { raw: { width: info.width, height: info.height, channels: 1 } }).png().toBuffer();
+        const keep = await maskBytes(Buffer.from(svg), px.width, px.height);
+        const raw = await sharp(rgba).ensureAlpha().raw().toBuffer();
+        for (let i = 0; i < px.width * px.height; i++) raw[i * 4 + 3] = Math.min(raw[i * 4 + 3]!, keep[i] ?? 255);
+        rgba = await sharp(raw, { raw: { width: px.width, height: px.height, channels: 4 } }).png().toBuffer();
       }
     }
 

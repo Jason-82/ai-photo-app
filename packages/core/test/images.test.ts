@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { alphaBounds, colorMatchCutout, composeOnCanvas, editMask, pasteBack, placeCutout } from "../src/images/compose";
+import { alphaBounds, colorMatchCutout, composeOnCanvas, editMask, pasteBack, pasteBackFace, placeCutout } from "../src/images/compose";
 import { addVisibleMark } from "../src/images/mark";
 import { drawMockTruth, readMockTruth } from "../src/images/markers";
 import { keepMaskedPerson, overlaySubjectFromReference, renderMockScene } from "../src/images/mock-art";
@@ -68,16 +68,28 @@ describe("image utilities", () => {
     const mask = await editMask(cutout, rect, canvas);
     const mm = await sharp(mask).metadata();
     expect(mm.width).toBe(canvas.width);
+    expect(mm.channels).toBe(1);
     const scene = await renderMockScene({ ...canvas, gradient: ["#2bc4c4", "#f4e3b5"], night: false, companions: 1, companionPlacement: "beside", seed: 1, label: "m" });
     const merged = await keepMaskedPerson(scene, composed, mask);
     const final = await pasteBack(merged, cutout, rect, 0.3);
-    // The center of the person is identical to the scaled cutout.
+    const px = async (b: Buffer, x: number, y: number) => (await sharp(b).extract({ left: x, top: y, width: 1, height: 1 }).removeAlpha().raw().toBuffer()).toJSON().data;
+    // The person's pixels are identical to the scaled cutout.
     const cx = rect.left + Math.round(rect.width / 2);
     const cy = rect.top + Math.round(rect.height / 2);
-    const px = async (b: Buffer) => (await sharp(b).extract({ left: cx, top: cy, width: 1, height: 1 }).removeAlpha().raw().toBuffer()).toJSON().data;
-    expect(await px(final)).toEqual(await px(composed));
+    expect(await px(final, cx, cy)).toEqual(await px(composed, cx, cy));
+    // Outside the person: the generated scene, not the neutral canvas.
+    expect(await px(final, 5, 300)).toEqual(await px(scene, 5, 300));
+    // Transparent corners of the cutout's box show the scene too (no black box).
+    const corner = { x: rect.left + 3, y: rect.top + 3 };
+    expect(await px(final, corner.x, corner.y)).toEqual(await px(scene, corner.x, corner.y));
     const matched = await colorMatchCutout(cutout, scene, 0.4);
     expect((await sharp(matched).metadata()).channels).toBe(4);
+    // Face paste-back after a "harmonize" pass changes color slightly, never the surroundings.
+    const relit = await sharp(final).modulate({ brightness: 0.9 }).png().toBuffer();
+    const withFace = await pasteBackFace(relit, cutout, rect, { left: 0.36, top: 0.24, width: 0.28, height: 0.24 });
+    expect(await px(withFace, 5, 300)).toEqual(await px(relit, 5, 300));
+    const facePx = await px(withFace, rect.left + Math.round(rect.width * 0.5), rect.top + Math.round(rect.height * 0.36));
+    expect(facePx.some((v: number) => v > 40)).toBe(true);
   });
 
   it("pixelates other faces, crops to aspect, and adds a visible mark", async () => {

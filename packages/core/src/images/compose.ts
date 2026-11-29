@@ -43,33 +43,40 @@ export async function composeOnCanvas(
 }
 
 /**
- * Edit mask for mask-capable models: white = generate here, black = keep.
- * The person is slightly eroded so the model can blend the edge.
+ * Raw RGBA pixels of the cutout scaled into the placement rect. Sharp applies
+ * some operations in a fixed internal order (alpha ops among them), so the
+ * alpha handling below works on raw buffers where the order is explicit.
  */
-export async function editMask(cutoutPng: Buffer, rect: Rect, canvas: { width: number; height: number }): Promise<Buffer> {
-  const alpha = await sharp(cutoutPng)
-    .resize(rect.width, rect.height, { fit: "fill" })
-    .ensureAlpha()
-    .extractChannel(3)
-    .threshold(128)
-    .negate()
-    .png()
-    .toBuffer();
-  return sharp({ create: { width: canvas.width, height: canvas.height, channels: 3, background: "#ffffff" } })
-    .composite([{ input: alpha, left: rect.left, top: rect.top, blend: "darken" }])
-    .grayscale()
-    .png()
-    .toBuffer();
+async function scaledCutoutRgba(cutoutPng: Buffer, rect: Rect): Promise<Buffer> {
+  return sharp(cutoutPng).resize(rect.width, rect.height, { fit: "fill" }).ensureAlpha().raw().toBuffer();
 }
 
-/** Same mask in the RGBA convention (transparent = generate here). */
-export async function editMaskRgba(maskWhiteEditable: Buffer): Promise<Buffer> {
-  const { width = 0, height = 0 } = await sharp(maskWhiteEditable).metadata();
-  const inverted = await sharp(maskWhiteEditable).negate().extractChannel(0).toBuffer();
-  return sharp({ create: { width, height, channels: 3, background: "#000000" } })
-    .joinChannel(inverted, { raw: undefined })
-    .png()
-    .toBuffer();
+/**
+ * Edit mask for mask-capable models: single channel, white = generate here,
+ * black = keep (the person).
+ */
+export async function editMask(cutoutPng: Buffer, rect: Rect, canvas: { width: number; height: number }): Promise<Buffer> {
+  const rgba = await scaledCutoutRgba(cutoutPng, rect);
+  const mask = Buffer.alloc(canvas.width * canvas.height, 255);
+  for (let y = 0; y < rect.height; y++) {
+    const cy = rect.top + y;
+    if (cy < 0 || cy >= canvas.height) continue;
+    for (let x = 0; x < rect.width; x++) {
+      const cx = rect.left + x;
+      if (cx < 0 || cx >= canvas.width) continue;
+      if ((rgba[(y * rect.width + x) * 4 + 3] ?? 0) >= 128) mask[cy * canvas.width + cx] = 0;
+    }
+  }
+  return sharp(mask, { raw: { width: canvas.width, height: canvas.height, channels: 1 } }).toColourspace("b-w").png().toBuffer();
+}
+
+/** Any mask image as exactly width*height single-channel bytes (white = editable). */
+export async function maskBytes(mask: Buffer, width: number, height: number): Promise<Buffer> {
+  const { data, info } = await sharp(mask).resize(width, height, { fit: "fill" }).raw().toBuffer({ resolveWithObject: true });
+  if (info.channels === 1) return data;
+  const out = Buffer.alloc(width * height);
+  for (let i = 0; i < out.length; i++) out[i] = data[i * info.channels] ?? 0;
+  return out;
 }
 
 /**
@@ -79,13 +86,17 @@ export async function editMaskRgba(maskWhiteEditable: Buffer): Promise<Buffer> {
  */
 export async function pasteBack(generatedPng: Buffer, cutoutPng: Buffer, rect: Rect, featherPx = 1.5): Promise<Buffer> {
   const { width = 0, height = 0 } = await sharp(generatedPng).metadata();
-  const scaled = sharp(cutoutPng).resize(rect.width, rect.height, { fit: "fill" }).ensureAlpha();
-  const rgb = await scaled.clone().removeAlpha().toBuffer();
-  const alpha = await scaled.clone().extractChannel(3).blur(Math.max(0.3, featherPx)).toBuffer();
-  const feathered = await sharp(rgb).joinChannel(alpha).png().toBuffer();
+  const rgba = await scaledCutoutRgba(cutoutPng, rect);
+  const n = rect.width * rect.height;
+  const alpha = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) alpha[i] = rgba[i * 4 + 3] ?? 0;
+  const soft = await sharp(alpha, { raw: { width: rect.width, height: rect.height, channels: 1 } }).blur(Math.max(0.3, featherPx)).raw().toBuffer();
+  // Feathering may only shrink the person's alpha, never spread it into the background.
+  for (let i = 0; i < n; i++) rgba[i * 4 + 3] = Math.min(alpha[i]!, soft[i] ?? 0);
+  const layer = await sharp(rgba, { raw: { width: rect.width, height: rect.height, channels: 4 } }).png().toBuffer();
   return sharp(generatedPng)
     .resize(width, height)
-    .composite([{ input: feathered, left: rect.left, top: rect.top }])
+    .composite([{ input: layer, left: rect.left, top: rect.top }])
     .png()
     .toBuffer();
 }
