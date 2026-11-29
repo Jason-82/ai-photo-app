@@ -341,7 +341,8 @@ export function productionProblems(e: Env): string[] {
 
 /** Common mistakes when copying a Supabase connection string, caught before anything tries to connect. */
 function databaseUrlProblems(url: string, vercel: boolean): string[] {
-  if (/\[YOUR-PASSWORD\]|\[PASSWORD\]/i.test(url)) return ["DATABASE_URL still contains the [YOUR-PASSWORD] placeholder: put your database password there"];
+  if (/\[YOUR-PASSWORD\]|\[PASSWORD\]/i.test(url))
+    return ["DATABASE_URL still contains the [YOUR-PASSWORD] placeholder: put your database password there"];
   let u: URL;
   try {
     u = new URL(url);
@@ -355,7 +356,9 @@ function databaseUrlProblems(url: string, vercel: boolean): string[] {
       "DATABASE_URL uses Supabase's direct connection or dedicated pooler (db.<ref>.supabase.co), which Vercel can't reach over IPv4. Use the shared pooler: Connect, Transaction pooler, a host ending in .pooler.supabase.com, port 6543",
     );
   if (u.hostname.endsWith(".pooler.supabase.com") && !decodeURIComponent(u.username).includes("."))
-    problems.push("DATABASE_URL's user for Supabase's pooler must be postgres.<project-ref>, not just postgres (copy the whole string from Connect)");
+    problems.push(
+      "DATABASE_URL's user for Supabase's pooler must be postgres.<project-ref>, not just postgres (copy the whole string from Connect)",
+    );
   return problems;
 }
 
