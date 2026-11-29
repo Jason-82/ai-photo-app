@@ -46,7 +46,7 @@ Each has a default in the code so work could continue.
 | How will you stop trial farming? | Not addressed | Liveness proves a live person, not a unique one, and there are by design no face collections. A phone number or card for the trial is the usual fix. |
 | What price per credit? | $1.00, $0.87 or $0.75 (placeholders) | See recommendation 3. |
 | What's the name? | "Elsewhere" (`APP_NAME`) | Check trademarks first. "Wish You Were Here" is a famous song and album title. |
-| Where will it be hosted? | Host-agnostic (Next.js app plus Node worker plus Postgres plus S3) | It decides the deploy setup and whether long jobs run on serverless (they shouldn't). |
+| Where will it be hosted? | **Decided: Vercel Pro and Supabase Pro** ([deploy guide](deploy-vercel-supabase.md)). Jobs run inside Vercel functions after the response (up to 300 s), with leases and a recovery cron for runs that die; the pg-boss worker remains for other hosts. | A function can be cut off mid-job, which is why every job resumes from its database state. If volume grows, Vercel Workflows would add durable retries. |
 
 ## Notes by spec section
 

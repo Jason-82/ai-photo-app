@@ -16,8 +16,9 @@ import { env } from "../env";
 import { NotFoundError, UserError } from "../errors";
 import { recordEvent } from "../events";
 import { ASPECTS } from "../images/process";
+import { dispatch } from "../jobs";
 import { primaryModel } from "../models/catalog";
-import { enqueue, QUEUES } from "../queue";
+import { QUEUES } from "../queue";
 import { getStorage } from "../storage";
 import { assertActive, getUser } from "../users";
 
@@ -135,7 +136,7 @@ export async function createRequest(userId: string, raw: unknown, opts: { enqueu
     await spendCredits(tx, userId, cost, "request", row!.id);
     return row!;
   });
-  if (opts.enqueue !== false) await enqueue(QUEUES.requestRun, { requestId: request.id }, { singletonKey: request.id });
+  if (opts.enqueue !== false) await dispatch({ name: QUEUES.requestRun, data: { requestId: request.id } });
   await recordEvent(userId, "request_created", {
     requestId: request.id,
     mode: input.mode,
@@ -193,7 +194,7 @@ export async function createRefinement(userId: string, parentRequestId: string, 
     if (cost > 0) await spendCredits(tx, userId, cost, "refine", row!.id);
     return row!;
   });
-  await enqueue(QUEUES.requestRun, { requestId: request.id }, { singletonKey: request.id });
+  await dispatch({ name: QUEUES.requestRun, data: { requestId: request.id } });
   await recordEvent(userId, "refine_created", { requestId: request.id, parentRequestId: parent.id });
   return request;
 }

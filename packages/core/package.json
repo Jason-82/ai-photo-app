@@ -9,6 +9,7 @@
     "./checks": "./src/checks/index.ts",
     "./cutout": "./src/cutout/index.ts",
     "./email": "./src/email/index.ts",
+    "./jobs": "./src/jobs/index.ts",
     "./llm": "./src/llm/index.ts",
     "./payments": "./src/payments/index.ts",
     "./queue": "./src/queue/index.ts",
@@ -24,7 +25,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate-cli.ts",
     "db:seed": "tsx src/db/seed-cli.ts",
-    "db:reset": "tsx src/db/reset-cli.ts"
+    "db:reset": "tsx src/db/reset-cli.ts",
+    "deploy:prepare": "tsx src/deploy/prepare-cli.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
@@ -33,6 +35,8 @@
     "@aws-sdk/s3-request-presigner": "3.1179.0",
     "@contentauth/c2pa-node": "0.12.2",
     "@peculiar/x509": "^3.1.0",
+    "@supabase/supabase-js": "2.119.0",
+    "@vercel/functions": "3.11.3",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1",
     "pg-boss": "12.40.0",

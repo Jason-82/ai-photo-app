@@ -280,6 +280,10 @@ export const requests = pgTable(
     creditsCharged: integer("credits_charged").notNull().default(0),
     refundedAt: timestamp("refunded_at", tz),
     error: text("error"),
+    /** The run that holds this lease renews it; once it lapses, the run is presumed dead and recovery may take over. */
+    leaseUntil: timestamp("lease_until", tz),
+    /** How many runs have started, including recoveries. Capped by MAX_REQUEST_ATTEMPTS. */
+    attempts: integer("attempts").notNull().default(0),
     createdAt: createdAt(),
     startedAt: timestamp("started_at", tz),
     firstResultAt: timestamp("first_result_at", tz),

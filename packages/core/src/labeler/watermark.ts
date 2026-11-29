@@ -1,5 +1,5 @@
 import { Trustmark } from "@contentauth/c2pa-node";
-import { env, rootPath } from "../env";
+import { dataPath, env } from "../env";
 
 /**
  * Optional invisible watermark (Adobe TrustMark, open source) carrying 56 bits
@@ -12,7 +12,7 @@ import { env, rootPath } from "../env";
 let tm: Promise<Trustmark> | undefined;
 
 function instance(): Promise<Trustmark> {
-  tm ??= Trustmark.newTrustmark({ variant: "Q", version: "BCH_5", modelPath: rootPath(".data/trustmark") } as never);
+  tm ??= Trustmark.newTrustmark({ variant: "Q", version: "BCH_5", modelPath: dataPath("trustmark") } as never);
   return tm;
 }
 

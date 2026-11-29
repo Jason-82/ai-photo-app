@@ -18,6 +18,7 @@
     "db:seed": "pnpm --filter @app/core db:seed",
     "db:reset": "pnpm --filter @app/core db:reset",
     "db:setup": "pnpm db:migrate && pnpm db:seed",
+    "deploy:prepare": "pnpm --filter @app/core deploy:prepare",
     "bakeoff": "pnpm --filter @app/bakeoff cli",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @app/core test",

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { env } from "../env";
+import { env, onVercel } from "../env";
 
 /**
  * Consent texts shown at signup. DRAFTS: counsel must review the biometric
@@ -7,11 +7,45 @@ import { env } from "../env";
  * version whenever the text changes; the exact version and a hash of the text
  * are stored with each acceptance.
  */
-export const BIOMETRIC_CONSENT_VERSION = "2026-11-draft-1";
+export const BIOMETRIC_CONSENT_VERSION = "2026-11-draft-2";
 export const TERMS_VERSION = "2026-11-draft-1";
+
+/**
+ * Who stores and serves face data for us besides AWS's face checks, from the
+ * deployment's configuration, so the consent text and policies name the
+ * real processors. Each needs a data processing agreement (counsel).
+ */
+export function storageProcessors(): { name: string; role: string }[] {
+  const e = env();
+  const supabaseDb = /\.supabase\.(co|com)\b/.test(e.DATABASE_URL);
+  const supabaseFiles = e.STORAGE_DRIVER === "supabase";
+  const list: { name: string; role: string }[] = [];
+  if (supabaseDb || supabaseFiles)
+    list.push({
+      name: "Supabase",
+      role: supabaseDb && supabaseFiles ? "stores our database and files" : supabaseFiles ? "stores our files" : "stores our database",
+    });
+  if (e.STORAGE_DRIVER === "s3" && !e.S3_ENDPOINT) list.push({ name: "Amazon Web Services", role: "stores our files" });
+  if (onVercel()) list.push({ name: "Vercel", role: "hosts the app" });
+  return list;
+}
+
+/** "a", "a and b", or "a; b; and c" (the parts contain commas). */
+function joinList(items: string[]): string {
+  if (items.length <= 2) return items.join(" and ");
+  return `${items.slice(0, -1).join("; ")}; and ${items.at(-1)}`;
+}
+
+export function joinNames(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
 
 export function biometricConsentText(): string {
   const app = env().APP_NAME;
+  const others = storageProcessors().map((p) => `${p.name === "Amazon Web Services" ? "AWS" : p.name}, which ${p.role}`);
+  const sharedWith = others.length
+    ? `we share it only with the service providers that process it for us under contract: ${joinList(["AWS, which runs these checks", ...others])}`
+    : "we share it only with AWS to perform these checks";
   return `How ${app} uses your face data
 
 To make sure only you can create photos of yourself, ${app} uses face analysis provided by Amazon Web Services (AWS) as our processor:
@@ -24,9 +58,9 @@ These comparisons scan face geometry. We do not build or store face templates; i
 
 How long we keep it: your selfie and face-comparison data are deleted when you delete your account, or after 12 months without activity, whichever comes first (and never later than 3 years after your last interaction, as Illinois law requires). Photos that fail the check are deleted within 24 hours.
 
-We never sell, lease or trade your face data or profit from it, and we share it only with AWS to perform these checks. Our full biometric data policy and retention schedule are public at /legal/biometric-policy.
+We never sell, lease or trade your face data or profit from it, and ${sharedWith}. Our full biometric data policy and retention schedule are public at /legal/biometric-policy.
 
-By checking the box, you give your written consent to ${app} and AWS collecting, storing and using your face geometry as described above. You can withdraw consent at any time by deleting your account.`;
+By checking the box, you give your written consent to ${app} and its service providers named above collecting, storing and using your face geometry as described above. You can withdraw consent at any time by deleting your account.`;
 }
 
 export function termsSummaryText(): string {

@@ -10,7 +10,8 @@ import { NotFoundError, UserError } from "../errors";
 import { alphaBounds, maskBytes } from "../images/compose";
 import { phash } from "../images/phash";
 import { expandBox, normalizePhoto, pixelateRegions } from "../images/process";
-import { enqueue, QUEUES } from "../queue";
+import { dispatch } from "../jobs";
+import { QUEUES } from "../queue";
 import { getStorage, keys } from "../storage";
 import { tracked } from "../telemetry";
 import { assertActive, getUser } from "../users";
@@ -129,7 +130,7 @@ export async function processUpload(userId: string, file: Buffer): Promise<{ upl
       cutoutStatus: "pending",
     })
     .returning();
-  await enqueue(QUEUES.uploadCutout, { uploadId: id }, { singletonKey: id });
+  await dispatch({ name: QUEUES.uploadCutout, data: { uploadId: id } });
   return { upload: row!, accepted: true };
 }
 

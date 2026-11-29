@@ -1,3 +1,4 @@
+import { storageProcessors } from "@app/core/content/consent";
 import { env } from "@app/core/env";
 import { LegalPage } from "@/components/legal";
 
@@ -6,6 +7,9 @@ export const metadata = { title: "Biometric data policy" };
 /** The public written policy with a retention schedule that BIPA section 15(a) requires. */
 export default function BiometricPolicy() {
   const app = env().APP_NAME;
+  const processors = storageProcessors();
+  const awsStores = processors.some((p) => p.name === "Amazon Web Services");
+  const others = processors.filter((p) => p.name !== "Amazon Web Services");
   return (
     <LegalPage title="Biometric data retention and destruction policy" updated="November 29, 2026">
       <p>
@@ -62,7 +66,11 @@ export default function BiometricPolicy() {
           you accepted and when.
         </li>
         <li>We never sell, lease, trade or otherwise profit from face data.</li>
-        <li>We disclose face data only to Amazon Web Services, which processes it on our behalf, or where the law requires it.</li>
+        <li>
+          We disclose face data only to service providers that process it on our behalf under contract, or where the law requires it. They
+          are Amazon Web Services, which runs the face checks{awsStores ? " and stores our files" : ""}
+          {others.map((p) => `; ${p.name}, which ${p.role}`).join("")}.
+        </li>
         <li>Face data is encrypted at rest and in transit, and staff access is logged.</li>
       </ul>
       <h2>Your choices</h2>

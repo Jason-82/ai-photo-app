@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Notice, Spinner } from "@/components/ui";
-import { api } from "@/lib/client";
+import { api, downscaleForUpload } from "@/lib/client";
 
 type Session = { sessionId: string; provider: string; region?: string; identityPoolId?: string };
 
@@ -89,11 +89,12 @@ function MockCapture({ sessionId, onCaptured, onError }: { sessionId: string; on
       ?.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 } }, audio: false })
       .then((s) => {
         stream = s;
-        if (video.current) {
-          video.current.srcObject = s;
-          video.current.play().catch(() => {});
-        }
-        setCamera("on");
+        const v = video.current;
+        if (!v) return;
+        // Ready once a frame has arrived: before that the video has no size and a snapshot would be empty.
+        v.addEventListener("loadeddata", () => setCamera("on"), { once: true });
+        v.srcObject = s;
+        v.play().catch(() => {});
       })
       .catch(() => setCamera("off"));
     if (!navigator.mediaDevices) setCamera("off");
@@ -116,12 +117,15 @@ function MockCapture({ sessionId, onCaptured, onError }: { sessionId: string; on
 
   function snap() {
     const v = video.current;
-    if (!v) return;
+    if (!v?.videoWidth || !v.videoHeight) {
+      onError("The camera isn't ready yet. Try again in a moment.");
+      return;
+    }
     const canvas = document.createElement("canvas");
     canvas.width = v.videoWidth;
     canvas.height = v.videoHeight;
     canvas.getContext("2d")!.drawImage(v, 0, 0);
-    canvas.toBlob((b) => b && send(b), "image/jpeg", 0.92);
+    canvas.toBlob((b) => (b ? send(b) : onError("Couldn't take the selfie. Try again.")), "image/jpeg", 0.92);
   }
 
   return (
@@ -143,7 +147,15 @@ function MockCapture({ sessionId, onCaptured, onError }: { sessionId: string; on
           type="file"
           accept="image/*"
           className="sr-only"
-          onChange={(e) => e.target.files?.[0] && send(e.target.files[0])}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+              send(await downscaleForUpload(file, 1600));
+            } catch (err) {
+              onError((err as Error).message);
+            }
+          }}
         />
       </label>
     </div>

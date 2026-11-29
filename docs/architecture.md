@@ -1,6 +1,8 @@
 # Architecture
 
-A Next.js web app (UI and API), a Node job worker, Postgres (data and job queue), and private object storage. Outside services sit behind drivers, as the spec asks, so models can be swapped by configuration.
+A Next.js web app (UI and API), background jobs, Postgres, and private object storage. Outside services sit behind drivers, as the spec asks, so models can be swapped by configuration.
+
+Jobs run one of two ways (`JOB_RUNNER`), described under [Background jobs](#background-jobs): on a Node worker with a pg-boss queue (the default locally), or inside the web app's own functions with Vercel Cron (the default on Vercel; see [deploy-vercel-supabase.md](deploy-vercel-supabase.md)).
 
 ```
 browser ──► apps/web (Next.js)
@@ -27,6 +29,29 @@ browser ──► apps/web (Next.js)
 
 If fewer than four pass, a second batch runs (`MAX_BATCHES`). Zero passes refunds the credit automatically. A request is idempotent: a retried job resumes and keeps candidates that already passed.
 
+## Background jobs
+
+| Job | Started by | State it resumes from |
+|---|---|---|
+| Generate or refine (`request-run`) | `createRequest`, `createRefinement` | The request row and its candidates |
+| Cutout (`upload-cutout`) | An accepted upload | `uploads.cutout_status` |
+| Account deletion (`account-delete`) | `DELETE /api/account` | `users.status = 'deleting'` |
+
+`jobs/index.ts` `dispatch()` starts a job:
+
+- **`queue`:** sends it to pg-boss for `apps/worker`.
+- **`inline`:** runs it in the current function after the response, through Next.js `after()`. Each route that starts one sets `maxDuration = 300`.
+
+Either way a function or worker can die mid-job, so:
+
+- **Leases:** a request run takes a lease on its row (90 s, renewed every 30 s). A second run, such as a retry or a recovery, does nothing while a live run holds it.
+- **Recovery:** `recoverJobs()` restarts requests whose lease lapsed or that nobody claimed, cutouts still pending after 3 minutes, and deletions still pending after 10.
+  - It runs every minute: from `/api/cron/recover` on Vercel, and from a pg-boss schedule on the worker.
+  - A run resumes where the last one stopped, keeping candidates that already passed.
+- **Attempts:** after `MAX_REQUEST_ATTEMPTS` interrupted runs (default 3), the request fails and the credit is refunded.
+
+The schedules (retention sweeps every 15 minutes, takedown alerts hourly) live in `scheduled.ts` and run from pg-boss on the worker, or from Vercel Cron (`apps/web/vercel.json`, authorized by `CRON_SECRET`).
+
 ## Drivers
 
 | Concern | Interface | Implementations |
@@ -36,7 +61,7 @@ If fewer than four pass, a second batch runs (`MAX_BATCHES`). Zero passes refund
 | Liveness | `LivenessService` | Rekognition Face Liveness (with Amplify in the browser), mock (camera snapshot) |
 | LLM | `llm/index.ts` `Llm` | Claude (structured outputs, low effort, server-side refusal fallback), mock |
 | Cutout | `cutout/index.ts` | mock, HTTP (services/cutout), fal BiRefNet |
-| Storage | `storage/index.ts` | S3 or R2 or MinIO, local (AES-GCM encrypted, HMAC-signed links) |
+| Storage | `storage/index.ts` | Supabase Storage (private bucket, secret key on the server), S3 or R2 or MinIO, local (AES-GCM encrypted, HMAC-signed links) |
 | Payments | `payments/index.ts` | Stripe Checkout and webhooks, mock checkout |
 | Email | `email/index.ts` | Resend, dev mailbox |
 
@@ -58,8 +83,10 @@ The schema is in `packages/core/src/db/schema.ts`; migrations are in `packages/c
 - Every staff view of a user image is written to `audit_log`.
 - Rate limits cover uploads, liveness attempts, sign-in emails and the public takedown form (optionally Cloudflare Turnstile).
 - In production the app refuses to start with mock drivers or default secrets.
+- On Supabase, every table has row level security on and Supabase's API roles have no access (migration `0002_rls_lockdown`). The app connects to Postgres directly as the tables' owner and never uses Supabase's Data API.
+- Database connections use TLS for any non-local host (`DATABASE_SSL`), verified against `DATABASE_CA_CERT` when it's set.
 
-## Retention (worker, every 15 minutes)
+## Retention (every 15 minutes: the worker, or Vercel Cron)
 
 | Data | Rule | Code |
 |---|---|---|

@@ -3,6 +3,9 @@ import { rateLimit } from "@app/core/rate-limit";
 import { getStorage } from "@app/core/storage";
 import { ApiError, apiUser, json, readImageFile, route } from "@/lib/api";
 
+/** Seconds. Long enough for the cutout, which runs after the response (see lib/jobs.ts). */
+export const maxDuration = 300;
+
 /** GET /api/uploads: the user's accepted photos. */
 export const GET = route(async (req) => {
   const user = await apiUser(req);

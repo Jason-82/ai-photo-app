@@ -1,11 +1,12 @@
 import { randomInt } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { buildPrompt, defaultPose, harmonizePrompt, type Outfit } from "../content/prompt-template";
 import { checkText } from "../content/rules";
 import { refundRequest } from "../credits/ledger";
 import { getDb } from "../db/client";
 import { candidates, flags, modelCalls, presets, requests, results, type SceneSpec, uploads } from "../db/schema";
+import { env } from "../env";
 import { UserError } from "../errors";
 import { recordEvent } from "../events";
 import { colorMatchCutout, composeOnCanvas, editMask, pasteBack, pasteBackFace, placeCutout, type Rect } from "../images/compose";
@@ -412,14 +413,73 @@ async function flagSafetyFailures(req: RequestRow) {
   });
 }
 
+/** How long a run's claim lasts without renewal. A run renews it every LEASE_RENEW_MS while alive. */
+export const LEASE_SECONDS = 90;
+const LEASE_RENEW_MS = 30_000;
+
 /**
- * Run one request end to end. Idempotent: a retried job resumes, keeping
- * candidates that already passed, and finished requests are left alone.
+ * Take the request's lease if no live run holds it. Returns the row, or
+ * undefined when the request is finished or another run is working on it.
+ */
+async function claimRequest(requestId: string): Promise<RequestRow | undefined> {
+  const [row] = await getDb()
+    .update(requests)
+    .set({ leaseUntil: sql`now() + make_interval(secs => ${LEASE_SECONDS})`, attempts: sql`${requests.attempts} + 1` })
+    .where(
+      and(
+        eq(requests.id, requestId),
+        notInArray(requests.status, TERMINAL_STATUSES),
+        or(isNull(requests.leaseUntil), lt(requests.leaseUntil, sql`now()`)),
+      ),
+    )
+    .returning();
+  return row;
+}
+
+/**
+ * Run one request end to end. Idempotent: a retried or recovered run
+ * resumes, keeping candidates that already passed; finished requests and
+ * requests another live run holds are left alone. After MAX_REQUEST_ATTEMPTS
+ * runs that died part way (timeouts, crashes), it fails with a refund.
  */
 export async function runRequest(requestId: string): Promise<void> {
+  const req = await claimRequest(requestId);
+  if (!req) return;
+  // Each claim bumps `attempts`, so it identifies this run: renewing and releasing only touch our own lease,
+  // never one a newer run took after ours lapsed.
+  const ours = and(eq(requests.id, requestId), eq(requests.attempts, req.attempts));
+  const renew = setInterval(() => {
+    getDb()
+      .update(requests)
+      .set({ leaseUntil: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
+      .where(and(ours, notInArray(requests.status, TERMINAL_STATUSES)))
+      .catch((err) => console.error(`[pipeline] lease renewal failed for ${requestId}`, err));
+  }, LEASE_RENEW_MS);
+  renew.unref?.();
+  try {
+    if (req.attempts > env().MAX_REQUEST_ATTEMPTS) {
+      await finish(
+        req,
+        "failed",
+        "We couldn't finish making your photos, so your credit was refunded. Please try again.",
+        `Gave up after ${req.attempts - 1} interrupted runs`,
+      );
+      return;
+    }
+    await runClaimed(req);
+  } finally {
+    clearInterval(renew);
+    await getDb()
+      .update(requests)
+      .set({ leaseUntil: null })
+      .where(ours)
+      .catch((err) => console.error(`[pipeline] lease release failed for ${requestId}`, err));
+  }
+}
+
+async function runClaimed(req: RequestRow): Promise<void> {
+  const requestId = req.id;
   const db = getDb();
-  const [req] = await db.select().from(requests).where(eq(requests.id, requestId));
-  if (!req || TERMINAL_STATUSES.includes(req.status)) return;
   const settings = pipelineSettings();
   const storage = getStorage();
   await db

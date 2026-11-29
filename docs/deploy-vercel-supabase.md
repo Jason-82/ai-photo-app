@@ -1,0 +1,231 @@
+# Deploying on Vercel and Supabase
+
+Vercel runs the app. Supabase holds the database and the photos. Everything happens in the browser: you don't need Node, pnpm or Docker on your computer. Vercel installs and builds the code itself, and the build applies database changes.
+
+Expect about 30 minutes for a first deployment. It can run in **demo mode**, with the built-in mock providers (placeholder images and no AI keys), so you can try the whole app online before you have any provider accounts.
+
+## How it fits together
+
+```
+phone ──► Vercel (Next.js: pages, API, background jobs, cron)
+             │  database over Supabase's connection pooler (TLS)
+             ├────────► Supabase Postgres (accounts, requests, credits, audit log)
+             │  files with a secret key; browsers get 10-minute signed links
+             ├────────► Supabase Storage (one private bucket: selfies, uploads, results)
+             └────────► AI providers (image model, AWS Rekognition, Claude, fal)
+```
+
+What's different from running it locally:
+
+- **No worker process.** Locally, `apps/worker` runs the photo pipeline. On Vercel the web app runs each job itself, right after it answers the request (Next.js `after()`, for up to 300 seconds; the pipeline needs 30–150).
+  - If a function dies mid-job (a timeout, a crash, a deploy), a cron route restarts the job within about two minutes.
+  - The job picks up where it stopped and keeps the versions that already passed.
+  - After three interrupted runs, the user's credit is refunded.
+- **Vercel Cron runs the schedules** (see `apps/web/vercel.json`):
+  - the job recovery every minute
+  - the retention sweeps every 15 minutes, which keep the 24-hour deletion promise
+  - takedown deadline alerts every hour
+- **Photos live in Supabase Storage,** in a private bucket. The deploy step creates the bucket.
+- **Each production deploy updates the database first** (migrations, plus the preset scenes and credit packs). If something required is missing, the build stops and lists exactly what to add.
+
+## 1. Create the Supabase project
+
+1. In the [Supabase dashboard](https://supabase.com/dashboard), choose **New project** in your paid organization.
+2. Fill in the project details:
+   - **Name:** for example `elsewhere`.
+   - **Database password:** use **Generate a password** and save it in your password manager. You need it once, in step 3.
+   - **Region:** **East US (North Virginia)**. It can't be changed later, and the app's Vercel functions run in Washington, D.C. (`iad1`), next door.
+3. Wait a minute or two for the project to finish setting up.
+4. Recommended: in **Project Settings**, open **Database**, then **SSL Configuration**, and turn on **Enforce SSL on incoming connections**. The app always connects over TLS.
+
+You don't need to create any tables or buckets. The first deploy does that. It also turns on row level security for every table and removes Supabase's public API roles' access, because the app talks to Postgres directly and never uses Supabase's Data API.
+
+## 2. Collect three Supabase values
+
+Use the **Connect** button at the top of the project dashboard, and **Project Settings**:
+
+| Setting | Where to find it |
+|---|---|
+| `DATABASE_URL` | **Connect**, then **Transaction pooler**. Copy the URI, which uses port 6543 and a host like `aws-0-us-east-1.pooler.supabase.com`, and put your database password in place of `[YOUR-PASSWORD]`. |
+| `SUPABASE_URL` | **Project Settings**, then **Data API** (or **API**): the project URL, `https://<ref>.supabase.co` |
+| `SUPABASE_SECRET_KEY` | **Project Settings**, then **API Keys**: a **secret** key, `sb_secret_...`. This key reads and writes everything, so it only ever goes into Vercel's settings, never into code or chat. |
+
+Use the transaction pooler string, not the direct connection. The direct connection is IPv6-only, and Vercel only connects over IPv4. Database updates run through the pooler's session mode (the same host on port 5432), which the app switches to by itself.
+
+**Alternative: the integration.** Instead of copying, you can connect the project from Supabase:
+
+1. In your organization's **Integrations** page, choose **Vercel**, then **Install**.
+2. Then **Add new project connection**, and pick this Supabase project and your Vercel project (create the Vercel project in step 4 first).
+
+It copies `POSTGRES_URL`, `SUPABASE_URL` and `SUPABASE_SECRET_KEY` into Vercel, and the app reads those names. Don't install Supabase from the Vercel Marketplace: that creates a separate Supabase organization billed through Vercel, not your existing subscription.
+
+## 3. Set up sign-in email (Resend)
+
+Sign-in uses email links, and Vercel needs a real email service.
+
+1. Create a [Resend](https://resend.com) account.
+2. Go to **API Keys**, then **Create API key**, with sending access. Copy the `re_...` key.
+3. For a first test, use `Elsewhere <onboarding@resend.dev>` as the sender. Resend only delivers those to the address you signed up to Resend with, so sign in to the app with that address.
+4. Before real users arrive:
+   - In Resend, go to **Domains** and add your domain, then add the DNS records it shows you.
+   - Once it's verified, change `EMAIL_FROM` to an address on that domain, for example `Elsewhere <hello@yourdomain.com>`.
+
+## 4. Create the Vercel project
+
+1. In Vercel, choose **Add New**, then **Project**, and import `Jason-82/ai-photo-app` from GitHub.
+2. Set **Root Directory** to `apps/web`, using **Edit** next to it. Leave the framework (Next.js) and the build and install commands as they are; `apps/web/vercel.json` sets the build command.
+3. Open **Environment Variables** and add the variables below.
+   - You can paste the whole block into the first **Key** box and Vercel splits it into variables.
+   - Leave all environments selected for now; step 7 covers giving previews their own database.
+4. Choose **Deploy**.
+
+### Demo mode: try it before you have AI keys
+
+```
+ALLOW_MOCK_DRIVERS_IN_PRODUCTION=true
+C2PA_DEV_CERTS=true
+BETTER_AUTH_SECRET=<a random value, see below>
+CRON_SECRET=<another random value>
+DATABASE_URL=<transaction pooler URI from step 2>
+STORAGE_DRIVER=supabase
+SUPABASE_URL=<https://<ref>.supabase.co>
+SUPABASE_SECRET_KEY=<sb_secret_... from step 2>
+EMAIL_DRIVER=resend
+RESEND_API_KEY=<re_... from step 3>
+EMAIL_FROM=Elsewhere <onboarding@resend.dev>
+ADMIN_EMAILS=<the email you'll sign in with>
+ENABLE_EXPERIMENTAL_COREPACK=1
+```
+
+To make the two random values, run each of these in Git Bash and paste its output in. A password manager's generator also works: use 40 or more characters, letters and digits only.
+
+```bash
+openssl rand -hex 32
+```
+
+```bash
+openssl rand -hex 32
+```
+
+What a few of these do:
+
+- `ALLOW_MOCK_DRIVERS_IN_PRODUCTION=true` uses the mock image model and checks. Images are placeholders, and the checkout hands out free credits. Keep a demo private (step 6).
+- `C2PA_DEV_CERTS=true` signs Content Credentials with a throwaway certificate, so files show as "untrusted signer".
+- `ENABLE_EXPERIMENTAL_COREPACK=1` makes Vercel use the exact pnpm version in `package.json`.
+
+### Going live: real providers
+
+Delete `ALLOW_MOCK_DRIVERS_IN_PRODUCTION` and `C2PA_DEV_CERTS`, then add:
+
+| Service | Variables |
+|---|---|
+| Image model | `PRIMARY_MODEL` (and `FALLBACK_MODEL`) from the bake-off, plus that provider's key, e.g. `GEMINI_API_KEY` |
+| Face checks and liveness (AWS Rekognition) | `FACE_DRIVER=rekognition`, `LIVENESS_DRIVER=rekognition`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION=us-east-1`, `LIVENESS_IDENTITY_POOL_ID` |
+| Scene writer and quality judge | `LLM_DRIVER=claude`, `ANTHROPIC_API_KEY` |
+| Background removal | `CUTOUT_DRIVER=fal`, `FAL_KEY` (the Python service in `services/cutout` needs a GPU host, not Vercel) |
+| Payments | `PAYMENTS_DRIVER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`; webhook URL `https://<your domain>/api/webhooks/stripe` |
+| Content Credentials | `C2PA_CERT_PEM` and `C2PA_KEY_PEM`: the certificate chain and private key from a CA on the C2PA trust list, plus `C2PA_TSA_URL` |
+
+For the certificate variables, paste the PEM text as it is, or base64 it first, which survives any copy and paste. In Git Bash, `base64 -w0` prints a file as one line:
+
+```bash
+base64 -w0 signer-chain.pem
+```
+
+```bash
+base64 -w0 signer-key.pem
+```
+
+The AWS keys should belong to an IAM user limited to the permissions in [launch-checklist.md](launch-checklist.md#aws-rekognition-s3).
+
+After changing variables, redeploy: **Deployments**, then the latest one's menu, then **Redeploy**. Running deployments keep the values they were built with.
+
+## 5. Check the deployment
+
+1. Open `https://<your-project>.vercel.app/api/health`. It should say `"ok": true`, with the database and image libraries `"ok"`. If not, it lists what's wrong (setting names only, never values).
+2. Open the site and sign in with the email from `ADMIN_EMAILS`. The sign-in link arrives by email.
+3. Do the selfie check. In demo mode any clear photo of a face passes.
+4. Upload a photo and make a scene. The results should appear within a minute.
+5. Check **Settings**, then **Cron Jobs** in Vercel. It should list the three schedules. They only run on the production deployment.
+
+If the build fails, its log ends with the list of missing settings. Add them and redeploy.
+
+## 6. Vercel settings worth changing
+
+- **Settings, Functions, Function CPU: Performance** (4 GB, 2 vCPUs). Each request processes six 2K images in parallel, and the default (2 GB, 1 vCPU) is tighter. Redeploy after changing it.
+- **Region:** `apps/web/vercel.json` pins functions to `iad1` (Washington, D.C.), next to Supabase's `us-east-1`. If your Supabase project is elsewhere, change `regions` there to the nearest Vercel region.
+- **Deployment Protection:**
+  - Preview deployments already require a Vercel login. Production is public.
+  - For a demo, choose **All Deployments** with Vercel Authentication, so only your team can use it. Free mock credits shouldn't be public.
+  - Remove that before launch.
+- **Custom domain:** add it under **Settings, Domains**, then make these changes and redeploy:
+  - Set `APP_URL` (Production only) to `https://yourdomain.com`.
+  - Update the Google and Apple sign-in redirect URIs, the Stripe webhook, and the Resend sender domain.
+- **Fluid compute** is on by default for new projects; leave it on.
+- **System environment variables** are exposed by default; leave them on. The app reads `VERCEL_ENV` and the deployment URLs from them.
+
+The Node.js version is pinned to 24.x in `apps/web/package.json`.
+
+## 7. Preview deployments and the database
+
+Every push to a branch other than production gets a preview deployment behind a Vercel login.
+
+- **Migrations:** previews don't run database migrations, so an unmerged branch can never change the production schema. Production deploys do run them.
+- **Shared data:** with the variables set for all environments, previews use the production database and storage. That's fine while it's just you. For isolation, do both of these:
+  - Create a second Supabase project for previews and set its three values for the **Preview** environment only.
+  - Add `MIGRATE_ON_BUILD=true`, also for **Preview** only.
+- **Sign-in:** works through email links. Google and Apple sign-in only works on domains registered with them, so use those on production.
+- **Cron:** runs only on production. Stuck jobs on previews aren't recovered automatically.
+
+## Costs and limits to know
+
+- **Supabase Pro** includes:
+  - an 8 GB database (Micro compute)
+  - 100 GB of file storage and 250 GB of egress a month
+  - daily backups kept for 7 days
+
+  Backups cover the database only: deleted photos can't be restored (which matches the deletion promises).
+  - Point-in-time recovery is an add-on, about $100 a month for 7 days.
+  - You don't need the IPv4 add-on.
+- **Vercel Pro** bills functions in three parts:
+  - active CPU, only while code runs
+  - provisioned memory, for as long as a request is in flight, including the time spent waiting on AI providers
+  - invocations, $0.60 per million
+
+  For example, a 150-second request on a 4 GB instance uses about 0.17 GB-hours of memory, around $0.002 in `iad1`. Fluid compute runs several requests on one instance, so they share that. While a request runs, the phone checks for results every 1.5 seconds, and each check is a short invocation.
+- **Connections:** the app keeps up to 5 database connections per function instance. Supabase Micro allows 200 pooled clients. If you scale up a lot, raise the compute size in Supabase or lower `DATABASE_POOL_MAX`.
+- **Uploads:** Vercel caps requests at 4.5 MB. Phones shrink photos to under 4 MB before upload, and the app shows a message for anything it can't shrink.
+
+## Legal follow-ups (counsel)
+
+The consent text and the privacy and biometric policies now name Supabase (database and files) and Vercel (hosting) as processors, alongside AWS. The consent version is now `2026-11-draft-2`.
+
+- **Supabase:** publishes a Data Processing Addendum that treats biometric data as sensitive data. You must collect explicit consent first, which the app does.
+- **Vercel:** has its own DPA.
+
+Both belong in counsel's review in [launch-checklist.md](launch-checklist.md).
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Build stops with "This deployment isn't configured yet" | Add the settings it lists, then redeploy. |
+| `/api/health`: database unreachable | Check `DATABASE_URL`: the transaction pooler string (port 6543) with your password filled in. If the password has symbols, URL-encode them (`@` becomes `%40`). |
+| `/api/health`: image libraries failed | Check the function logs. Usually a dependency install problem; redeploy without the build cache. |
+| No sign-in email | Check Resend's logs. With `onboarding@resend.dev`, mail only goes to your own Resend address. |
+| Photos stuck on "making your photos" | The recovery cron restarts them within about two minutes. Check **Logs**, filtered to `/api/cron/recover`, and that `CRON_SECRET` is set. |
+| A migration step fails during build | Another deployment may have been migrating at the same time; redeploy. Otherwise the log shows the SQL error. |
+
+## Still running it locally
+
+Nothing about local development changed: `pnpm dev` with Docker still works, using the worker for jobs. To try the Vercel job mode locally, set `JOB_RUNNER=inline` and start the web app without the worker. The browser tests run both ways:
+
+```bash
+pnpm test:e2e
+```
+
+```bash
+JOB_RUNNER=inline pnpm test:e2e
+```
+
+If the job volume grows, Vercel Workflows (generally available) would give jobs durable retries without a separate server. The pipeline already resumes where it stopped, which is what Workflow steps need.

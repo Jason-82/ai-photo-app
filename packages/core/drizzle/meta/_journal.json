@@ -8,6 +8,20 @@
       "when": 1795930241070,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795962075416,
+      "tag": "0001_job_leases",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795962076153,
+      "tag": "0002_rls_lockdown",
+      "breakpoints": true
     }
   ]
 }

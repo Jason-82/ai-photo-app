@@ -3,7 +3,8 @@ import { getDb } from "./db/client";
 import { authSessions, consents, creditLedger, requests, results, uploads, users, verifications } from "./db/schema";
 import { getEmail, templates } from "./email";
 import { audit } from "./events";
-import { enqueue, QUEUES } from "./queue";
+import { dispatch } from "./jobs";
+import { QUEUES } from "./queue";
 import { getStorage, keys } from "./storage";
 import { getUser } from "./users";
 
@@ -16,7 +17,7 @@ export async function requestAccountDeletion(userId: string): Promise<void> {
   const db = getDb();
   await db.update(users).set({ status: "deleting", deletionRequestedAt: new Date() }).where(eq(users.id, userId));
   await db.delete(authSessions).where(eq(authSessions.userId, userId));
-  await enqueue(QUEUES.accountDelete, { userId }, { singletonKey: userId });
+  await dispatch({ name: QUEUES.accountDelete, data: { userId } });
 }
 
 export async function deleteAccountData(userId: string): Promise<{ objects: number }> {

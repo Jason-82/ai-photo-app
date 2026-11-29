@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { Builder, LocalSigner, Reader } from "@contentauth/c2pa-node";
-import { env, isDev, rootPath } from "../env";
+import { dataPath, env, isDev, rootPath } from "../env";
+import { pemFromEnv } from "../pem";
 import { ensureDevCertificates } from "./dev-certs";
 
 export const APP_VERSION = "0.1.0";
@@ -15,11 +16,16 @@ let creds: Promise<SignerCreds> | undefined;
 
 async function loadCreds(): Promise<SignerCreds> {
   const e = env();
+  // As text in environment variables (Vercel), or as files.
+  if (e.C2PA_CERT_PEM && e.C2PA_KEY_PEM) {
+    return { chainPem: Buffer.from(pemFromEnv(e.C2PA_CERT_PEM)), keyPem: Buffer.from(pemFromEnv(e.C2PA_KEY_PEM)) };
+  }
   if (e.C2PA_CERT_FILE && e.C2PA_KEY_FILE) {
     return { chainPem: await readFile(rootPath(e.C2PA_CERT_FILE)), keyPem: await readFile(rootPath(e.C2PA_KEY_FILE)) };
   }
-  if (!isDev()) throw new Error("C2PA_CERT_FILE and C2PA_KEY_FILE are required in production");
-  const dev = await ensureDevCertificates(rootPath(".data/c2pa"));
+  if (!isDev() && !e.C2PA_DEV_CERTS)
+    throw new Error("A C2PA signing certificate is required in production: set C2PA_CERT_PEM and C2PA_KEY_PEM");
+  const dev = await ensureDevCertificates(dataPath("c2pa"));
   return { chainPem: Buffer.from(dev.chainPem), keyPem: Buffer.from(dev.keyPem) };
 }
 

@@ -1,6 +1,7 @@
 import { env } from "../env";
 import { LocalStorage } from "./local";
 import { S3Storage } from "./s3";
+import { SupabaseStorage } from "./supabase";
 
 export interface SignedUrlOptions {
   expiresInSeconds?: number;
@@ -27,7 +28,7 @@ let instance: Storage | undefined;
 export function getStorage(): Storage {
   if (!instance) {
     const e = env();
-    instance = e.STORAGE_DRIVER === "s3" ? new S3Storage() : new LocalStorage();
+    instance = e.STORAGE_DRIVER === "s3" ? new S3Storage() : e.STORAGE_DRIVER === "supabase" ? new SupabaseStorage() : new LocalStorage();
   }
   return instance;
 }

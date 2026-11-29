@@ -9,6 +9,7 @@ Before the beta (Gate A passed) and before the public launch. Items marked **cou
 - [ ] Texas CUBI, Washington's biometric law and My Health My Data Act, Colorado's biometric amendment, and California CPRA. Also the EU AI Act Article 50 if you expand to the EU.
 - [ ] The visible-AI-mark default, the swimwear and kissing policies, and partial-result refunds ([spec-review.md](spec-review.md#decisions-i-need-from-you)).
 - [ ] The TAKE IT DOWN Act process: a named owner, an on-call rota for the 48-hour clock, and `TAKEDOWN_NOTIFY_EMAILS` set.
+- [ ] Data processing agreements with every processor named in the consent text and policies: AWS, Supabase (its DPA treats biometric data as sensitive data and requires your explicit consent first), Vercel, the image-model providers, Anthropic, Stripe and Resend.
 
 ## AWS (Rekognition, S3)
 
@@ -18,8 +19,8 @@ Before the beta (Gate A passed) and before the public launch. Items marked **cou
   - Set `LIVENESS_IDENTITY_POOL_ID`, and set `LIVENESS_AWS_REGION` to a region that supports Face Liveness.
 - [ ] The server's IAM role needs:
   - Rekognition: `CompareFaces`, `DetectFaces`, `DetectModerationLabels`, `RecognizeCelebrities`, `CreateFaceLivenessSession` and `GetFaceLivenessSessionResults`.
-  - S3 on the bucket.
-- [ ] Bucket settings:
+  - S3 on the bucket, if you store files in S3 rather than Supabase Storage.
+- [ ] If you store files in S3, bucket settings:
   - The S3 bucket is private, with Block Public Access on.
   - Default encryption is on (or set `S3_KMS_KEY_ID`).
   - Versioning stays off for user images, or add a lifecycle rule that expires old versions within the retention windows.
@@ -58,12 +59,24 @@ Before the beta (Gate A passed) and before the public launch. Items marked **cou
 - [ ] Google and Apple OAuth apps, with redirect URIs at `/api/auth/callback/google` and `/api/auth/callback/apple`.
 - [ ] Set `ADMIN_EMAILS`. Protect admin accounts with a strong identity provider; consider adding 2FA.
 
+## Vercel and Supabase
+
+See [deploy-vercel-supabase.md](deploy-vercel-supabase.md).
+
+- [ ] `/api/health` reports `"ok": true` on production.
+- [ ] Remove `ALLOW_MOCK_DRIVERS_IN_PRODUCTION` and `C2PA_DEV_CERTS`; the build refuses mock providers without the first.
+- [ ] Deployment Protection: back to the default (previews only) once the demo is over.
+- [ ] Function CPU set to Performance; functions in the same region as the Supabase project.
+- [ ] Vercel's **Cron Jobs** page shows the three schedules, and `/api/cron/sweep` runs every 15 minutes (check the logs).
+- [ ] Supabase: Enforce SSL on; optionally paste its CA certificate into `DATABASE_CA_CERT` so the server's certificate is verified too.
+- [ ] Previews get their own Supabase project once anyone else pushes branches.
+
 ## Operations
 
-- [ ] Run at least one worker, and alert if it stops. The worker runs the retention sweeps.
+- [ ] Background jobs: on Vercel, the recovery cron restarts stuck jobs every minute (watch for repeated `[jobs] recovering` log lines). Elsewhere, run at least one worker and alert if it stops; the worker runs the retention sweeps.
 - [ ] Postgres:
-  - Backups with 35-day rotation, to match the stated deletion window.
-  - Point-in-time recovery.
+  - Backups. Supabase Pro keeps daily backups for 7 days, which is inside the stated 35-day window. They cover the database only, not Storage files.
+  - Point-in-time recovery: a Supabase add-on (about $100 a month for 7 days).
 - [ ] Watch the admin metrics: p90 time to first results (target ≤ 45 s), cost per request, pass rate, and Gate B rates.
 - [ ] Add a rate limit or WAF in front of the public takedown form. Turnstile keys are optional.
-- [ ] Load test: a burst of requests against provider rate limits (`MODEL_CONCURRENCY`, `WORKER_CONCURRENCY`).
+- [ ] Load test: a burst of requests against provider rate limits (`MODEL_CONCURRENCY`, `WORKER_CONCURRENCY`), and on Vercel against Supabase's pooler client limit (200 on Micro; `DATABASE_POOL_MAX` per instance).

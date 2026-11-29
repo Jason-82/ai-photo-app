@@ -20,9 +20,15 @@ A mobile-first web app that turns photos of yourself into realistic photos of yo
 
 (Screenshots use the mock image model, which draws placeholder scenes.)
 
-## Quick start (Git Bash on Windows, or any bash)
+## Deploy on Vercel and Supabase (nothing to install)
 
-You need Node 22.12+, Docker Desktop (for Postgres), and Git Bash.
+Vercel runs the app, Supabase holds the database and photos, and you set everything up in their dashboards. Background jobs run inside Vercel's functions, Vercel Cron runs the schedules, and each production deploy updates the database itself. It can start in demo mode, with mock providers, before you have any AI keys.
+
+Follow [docs/deploy-vercel-supabase.md](docs/deploy-vercel-supabase.md). After deploying, `/api/health` shows whether everything is in place.
+
+## Quick start on your computer (optional; Git Bash on Windows, or any bash)
+
+You need Node 22.12+ (Vercel uses 24.x), Docker Desktop (for Postgres), and Git Bash.
 
 ```bash
 npm install -g pnpm@10.28.0
@@ -64,6 +70,7 @@ To sign in:
 | `pnpm dev` | Web app on :3000 plus the worker |
 | `pnpm db:setup` | Apply database migrations and seed presets and credit packs |
 | `pnpm db:reset` | Drop and recreate the dev database (refuses in production) |
+| `pnpm deploy:prepare` | What Vercel runs before each build: check the settings, migrate and seed (production only), create the storage bucket |
 | `pnpm test` | Unit and integration tests (needs the `app_test` database from docker compose) |
 | `pnpm test:e2e` | Browser tests of the whole journey on an emulated phone (run `pnpm --filter @app/web exec playwright install chromium` once) |
 | `pnpm typecheck` | TypeScript across all packages |
@@ -81,7 +88,8 @@ docker compose exec postgres psql -U app -c "CREATE DATABASE app_test" -c "CREAT
 
 ```
 apps/web          Next.js app: every screen in the spec, API routes, admin
-apps/worker       Job worker (pg-boss): generation, cutouts, deletions, retention, takedown alerts
+apps/worker       Job worker (pg-boss) for local and server hosting: generation, cutouts, deletions, retention, takedown alerts.
+                  On Vercel the web app runs these itself (JOB_RUNNER=inline) and Vercel Cron runs the schedules.
 packages/core     Everything shared: schema, pipeline, drivers, checks, labels, credits, takedowns
 tools/bakeoff     Phase 0 CLI (import volunteers, plan, run, rate, report, red team)
 services/cutout   Optional Python BiRefNet service for background removal
@@ -100,10 +108,10 @@ Each line in `.env` switches one service from its mock to the real thing:
 | Cutouts | `CUTOUT_DRIVER=fal` with `FAL_KEY`, or `CUTOUT_DRIVER=http` with [services/cutout](services/cutout/README.md) |
 | Payments | `PAYMENTS_DRIVER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (webhook: `/api/webhooks/stripe`) |
 | Email | `EMAIL_DRIVER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` |
-| Storage | `STORAGE_DRIVER=s3`, `S3_BUCKET` (and `S3_ENDPOINT` for R2 or MinIO) |
-| Content Credentials | `C2PA_CERT_FILE`, `C2PA_KEY_FILE` (a certificate from a CA on the C2PA trust list) |
+| Storage | `STORAGE_DRIVER=supabase` with `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, or `STORAGE_DRIVER=s3` with `S3_BUCKET` (and `S3_ENDPOINT` for R2 or MinIO) |
+| Content Credentials | `C2PA_CERT_PEM` and `C2PA_KEY_PEM`, or `C2PA_CERT_FILE` and `C2PA_KEY_FILE` (a certificate from a CA on the C2PA trust list) |
 
-In production (`NODE_ENV=production`) the app refuses to start with any mock driver or default secret. [docs/launch-checklist.md](docs/launch-checklist.md) lists everything else to do before launch: the AWS AI opt-out, legal review, backups and more.
+In production (`NODE_ENV=production`) the app refuses to start with any mock driver or default secret, and on Vercel the build stops with a list of anything missing. [docs/launch-checklist.md](docs/launch-checklist.md) lists everything else to do before launch: the AWS AI opt-out, legal review, backups and more.
 
 ## What has and hasn't been verified
 
@@ -115,4 +123,11 @@ In production (`NODE_ENV=production`) the app refuses to start with any mock dri
   - Takedown matching from a screenshot, retention sweeps, and account deletion.
   - The request and response shapes of every model driver, against the providers' docs.
   - The production build.
-- **Not yet verified:** live calls to any image model, Rekognition, Claude, Stripe, Resend, the BiRefNet service, Amplify liveness or TrustMark. Each needs a key or infrastructure. Start with `pnpm bakeoff smoke` and a short bake-off screen.
+  - The Vercel job mode:
+    - the browser journey with jobs run inside the web app and no worker
+    - recovery of a job whose run died, in a production build
+    - the cron routes' secret check
+    - the Supabase Storage driver, against a stand-in for its API
+- **Not yet verified:**
+  - Live calls to any image model, Rekognition, Claude, Stripe, Resend, the BiRefNet service, Amplify liveness or TrustMark. Each needs a key or infrastructure. Start with `pnpm bakeoff smoke` and a short bake-off screen.
+  - A deployment on Vercel itself, and a real Supabase project. `/api/health` checks the basics after the first deploy.

@@ -3,6 +3,7 @@
 import Script from "next/script";
 import { useState } from "react";
 import { Button, Input, Label, Notice, Select, Textarea } from "@/components/ui";
+import { ClientApiError, downscaleForUpload, readJson, UPLOAD_TARGET_BYTES } from "@/lib/client";
 
 export function TakedownForm({ siteKey }: { siteKey: string | null }) {
   const [done, setDone] = useState<{ number: string; dueAt: string } | null>(null);
@@ -25,11 +26,22 @@ export function TakedownForm({ siteKey }: { siteKey: string | null }) {
         e.preventDefault();
         setBusy(true);
         setError(null);
-        const res = await fetch("/api/takedown", { method: "POST", body: new FormData(e.currentTarget) });
-        const data = await res.json();
-        setBusy(false);
-        if (res.ok) setDone(data);
-        else setError(data.error?.message ?? "Couldn't send the request.");
+        try {
+          const form = new FormData(e.currentTarget);
+          const evidence = form.get("evidence");
+          // Send the file as it is when it fits: re-encoding would strip the Content Credentials we match on.
+          // Only shrink files over the host's upload limit (matching then falls back to the image's look).
+          if (evidence instanceof File && evidence.size > UPLOAD_TARGET_BYTES)
+            form.set("evidence", await downscaleForUpload(evidence), "evidence.jpg");
+          const res = await fetch("/api/takedown", { method: "POST", body: form });
+          const data = await readJson<{ number: string; dueAt: string; error?: { message?: string } }>(res);
+          if (res.ok) setDone(data);
+          else setError(data.error?.message ?? "Couldn't send the request.");
+        } catch (err) {
+          setError(err instanceof ClientApiError ? err.message : "Couldn't send the request. Check your connection.");
+        } finally {
+          setBusy(false);
+        }
       }}
     >
       <div>

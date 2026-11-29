@@ -39,6 +39,8 @@ export default defineConfig({
       MOCK_CLONE_RATE: "0",
       MOCK_CELEBRITY_RATE: "0",
       ADMIN_EMAILS: "",
+      // JOB_RUNNER=inline runs jobs inside the web app, as on Vercel, with no worker.
+      JOB_RUNNER: process.env.JOB_RUNNER ?? "queue",
     },
   },
 });

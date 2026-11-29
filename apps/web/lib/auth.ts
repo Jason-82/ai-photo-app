@@ -27,6 +27,12 @@ if (e.APPLE_CLIENT_ID && e.APPLE_CLIENT_SECRET) {
 
 export const enabledProviders = { google: Boolean(socialProviders.google), apple: Boolean(socialProviders.apple) };
 
+// On Vercel the same deployment answers on several hosts (its own URL, the
+// branch URL, the production domain); accept sign-in requests from each.
+const vercelOrigins = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+  .filter((h): h is string => Boolean(h))
+  .map((h) => `https://${h}`);
+
 /**
  * Sign-in: email magic link, Google and Apple (spec: Signup step 1). Age,
  * consent and the selfie check follow in /onboarding before the account is
@@ -43,7 +49,7 @@ export const auth = betterAuth({
   advanced: { database: { generateId: "uuid" }, useSecureCookies: e.APP_URL.startsWith("https://") },
   emailAndPassword: { enabled: false },
   socialProviders,
-  trustedOrigins: [e.APP_URL, ...(socialProviders.apple ? ["https://appleid.apple.com"] : [])],
+  trustedOrigins: [e.APP_URL, ...vercelOrigins, ...(socialProviders.apple ? ["https://appleid.apple.com"] : [])],
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
   plugins: [
     magicLink({

@@ -31,16 +31,14 @@ export class S3Storage implements Storage {
   }
 
   async put(key: string, data: Buffer, contentType: string): Promise<void> {
-    const kms = env().S3_KMS_KEY_ID;
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: key,
-        Body: data,
-        ContentType: contentType,
-        ...(kms ? { ServerSideEncryption: "aws:kms", SSEKMSKeyId: kms } : { ServerSideEncryption: "AES256" }),
-      }),
-    );
+    const e = env();
+    const kms = e.S3_KMS_KEY_ID;
+    const sse = kms
+      ? { ServerSideEncryption: "aws:kms" as const, SSEKMSKeyId: kms }
+      : e.S3_SERVER_SIDE_ENCRYPTION === "AES256"
+        ? { ServerSideEncryption: "AES256" as const }
+        : {};
+    await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: data, ContentType: contentType, ...sse }));
   }
 
   async get(key: string): Promise<Buffer> {

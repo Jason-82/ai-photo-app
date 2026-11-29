@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, ButtonLink, Card, cx, Label, Notice, PresetSwatch, Select, Spinner, Textarea } from "@/components/ui";
-import { api, downscaleForUpload } from "@/lib/client";
+import { api, ClientApiError, downscaleForUpload, readJson } from "@/lib/client";
 
 type Upload = { id: string; cutoutStatus: "pending" | "ready" | "failed"; otherFaces: number; url: string };
 type Preset = { id: string; name: string; description: string; gradient: string[]; tags: string[] };
@@ -146,7 +146,7 @@ export function CreateWizard(props: {
         const form = new FormData();
         form.set("file", await downscaleForUpload(file), file.name.replace(/\.\w+$/, ".jpg"));
         const res = await fetch("/api/uploads", { method: "POST", body: form });
-        const data = await res.json();
+        const data = await readJson<{ accepted?: boolean; upload: Upload; message?: string; error?: { message?: string } }>(res);
         if (res.ok && data.accepted) {
           setUploads((u) => [data.upload, ...u]);
           setDraft((d) => (d.selected.length < 3 ? { ...d, selected: [...d.selected, data.upload.id] } : d));
@@ -160,8 +160,9 @@ export function CreateWizard(props: {
         } else {
           setMessages((m) => [...m, { tone: "danger", text: `${file.name}: ${data.message ?? data.error?.message ?? "Upload failed."}` }]);
         }
-      } catch {
-        setMessages((m) => [...m, { tone: "danger", text: `${file.name}: upload failed. Check your connection.` }]);
+      } catch (err) {
+        const text = err instanceof ClientApiError ? err.message : "upload failed. Check your connection.";
+        setMessages((m) => [...m, { tone: "danger", text: `${file.name}: ${text}` }]);
       } finally {
         setUploading((n) => n - 1);
       }

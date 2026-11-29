@@ -12,6 +12,8 @@ export const QUEUES = {
   retentionSweep: "retention-sweep",
   /** Alert staff about takedowns nearing their 48-hour deadline. */
   takedownWatch: "takedown-watch",
+  /** Restart jobs whose run died part way (see jobs/index.ts recoverJobs). */
+  jobsRecover: "jobs-recover",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

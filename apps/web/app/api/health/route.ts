@@ -1,0 +1,43 @@
+import { productionProblems, readEnv } from "@app/core/env";
+import { NextResponse } from "next/server";
+
+/**
+ * GET /api/health: a quick check after deploying. Lists settings that are
+ * missing or wrong (names only, never values) and whether the database
+ * answers. Open it in a browser; "ok": true means the basics are in place.
+ */
+export async function GET() {
+  const body: { ok: boolean; problems: string[]; database?: "ok" | "unreachable"; imageLibraries?: "ok" | "failed" } = {
+    ok: false,
+    problems: [],
+  };
+  try {
+    const e = readEnv();
+    body.problems = e.NODE_ENV === "production" ? productionProblems(e) : [];
+    if (!body.problems.length) {
+      const { getPool } = await import("@app/core/db/client");
+      try {
+        await getPool().query("select 1");
+        body.database = "ok";
+      } catch (err) {
+        console.error("[health] database check failed", err);
+        body.database = "unreachable";
+        body.problems.push("The database didn't answer. Check DATABASE_URL (on Supabase: the transaction pooler string, port 6543).");
+      }
+    }
+    // The native image and Content Credentials libraries must load on this host.
+    try {
+      const { checkNativeLibraries } = await import("@app/core/health");
+      await checkNativeLibraries();
+      body.imageLibraries = "ok";
+    } catch (err) {
+      console.error("[health] native library check failed", err);
+      body.imageLibraries = "failed";
+      body.problems.push("The image libraries (sharp, c2pa-node) failed to load on this host. See the function logs.");
+    }
+  } catch (err) {
+    body.problems.push((err as Error).message);
+  }
+  body.ok = body.problems.length === 0;
+  return NextResponse.json(body, { status: body.ok ? 200 : 503, headers: { "cache-control": "no-store" } });
+}

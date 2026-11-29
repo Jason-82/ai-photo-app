@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "regions": ["iad1"],
+  "buildCommand": "pnpm --filter @app/core deploy:prepare && pnpm run build",
+  "crons": [
+    { "path": "/api/cron/recover", "schedule": "* * * * *" },
+    { "path": "/api/cron/sweep", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/takedowns", "schedule": "7 * * * *" }
+  ]
+}

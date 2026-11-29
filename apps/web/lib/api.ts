@@ -5,6 +5,8 @@ import { getUser, type User } from "@app/core/users";
 import { type NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { auth } from "./auth";
+// Registers how background jobs run inside a request (Next.js after()).
+import "./jobs";
 
 export class ApiError extends Error {
   constructor(

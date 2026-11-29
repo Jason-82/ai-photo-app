@@ -1,3 +1,4 @@
+import { storageProcessors } from "@app/core/content/consent";
 import { env } from "@app/core/env";
 import { LegalPage } from "@/components/legal";
 
@@ -5,6 +6,8 @@ export const metadata = { title: "Privacy" };
 
 export default function Privacy() {
   const app = env().APP_NAME;
+  const processors = storageProcessors();
+  const awsStores = processors.some((p) => p.name === "Amazon Web Services");
   return (
     <LegalPage title="Privacy policy" updated="November 29, 2026">
       <p>This policy covers what {app} collects, why, who we share it with and how long we keep it.</p>
@@ -18,7 +21,14 @@ export default function Privacy() {
       </ul>
       <h2>Who processes it</h2>
       <ul>
-        <li>Amazon Web Services: storage, face checks and moderation.</li>
+        <li>Amazon Web Services: {awsStores ? "storage, face checks and moderation" : "face checks and moderation"}.</li>
+        {processors
+          .filter((p) => p.name !== "Amazon Web Services")
+          .map((p) => (
+            <li key={p.name}>
+              {p.name}, which {p.role}.
+            </li>
+          ))}
         <li>
           Image-model providers: your photos (with other people's faces blurred) and scene text, to generate images. We use providers whose
           terms do not allow training on our users' images.
