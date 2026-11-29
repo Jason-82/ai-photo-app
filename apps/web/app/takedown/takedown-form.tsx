@@ -5,6 +5,11 @@ import { useState } from "react";
 import { Button, Input, Label, Notice, Select, Textarea } from "@/components/ui";
 import { ClientApiError, downscaleForUpload, readJson, UPLOAD_TARGET_BYTES } from "@/lib/client";
 
+/** A Turnstile token works once and the server checks it first, so get a fresh one after any failed attempt. */
+function resetSpamCheck() {
+  (window as { turnstile?: { reset(): void } }).turnstile?.reset();
+}
+
 export function TakedownForm({ siteKey }: { siteKey: string | null }) {
   const [done, setDone] = useState<{ number: string; dueAt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,16 +34,21 @@ export function TakedownForm({ siteKey }: { siteKey: string | null }) {
         try {
           const form = new FormData(e.currentTarget);
           const evidence = form.get("evidence");
-          // Send the file as it is when it fits: re-encoding would strip the Content Credentials we match on.
-          // Only shrink files over the host's upload limit (matching then falls back to the image's look).
-          if (evidence instanceof File && evidence.size > UPLOAD_TARGET_BYTES)
+          // Send a JPEG as it is when it fits: our results are JPEGs, and re-encoding would strip the Content
+          // Credentials we match on. Convert anything else (HEIC, big PNG screenshots) and shrink files over
+          // the host's upload limit; matching then falls back to the image's look.
+          if (evidence instanceof File && evidence.size > 0 && (evidence.type !== "image/jpeg" || evidence.size > UPLOAD_TARGET_BYTES))
             form.set("evidence", await downscaleForUpload(evidence), "evidence.jpg");
           const res = await fetch("/api/takedown", { method: "POST", body: form });
           const data = await readJson<{ number: string; dueAt: string; error?: { message?: string } }>(res);
           if (res.ok) setDone(data);
-          else setError(data.error?.message ?? "Couldn't send the request.");
+          else {
+            setError(data.error?.message ?? "Couldn't send the request.");
+            resetSpamCheck();
+          }
         } catch (err) {
           setError(err instanceof ClientApiError ? err.message : "Couldn't send the request. Check your connection.");
+          resetSpamCheck();
         } finally {
           setBusy(false);
         }

@@ -17,6 +17,7 @@ export class ClientApiError extends Error {
 export const UPLOAD_TARGET_BYTES = 4 * 1024 * 1024;
 
 const TOO_LARGE = "That photo is too large to upload. Try a smaller one, or a screenshot of it.";
+const CANT_READ = "This browser can't read that photo (often an iPhone HEIC file). Save it as a JPEG, or take a screenshot of it.";
 
 /** Parse a JSON API response; a host's own error pages (not JSON) become a readable error. */
 export async function readJson<T = unknown>(res: Response): Promise<T> {
@@ -66,8 +67,9 @@ export async function downscaleForUpload(file: File, maxEdge = 2048, quality = 0
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
-    // Formats the browser can't decode go up as-is; the server normalizes them.
-    if (file.size > UPLOAD_TARGET_BYTES) throw new ClientApiError(413, "too_large", TOO_LARGE);
+    // Formats the browser can't decode go up as they are if they fit; the server converts the ones it can
+    // read (JPEG, PNG, WebP, TIFF, AVIF; not HEIC) and explains the rest.
+    if (file.size > UPLOAD_TARGET_BYTES) throw new ClientApiError(415, "unreadable", CANT_READ);
     return file;
   }
   try {
