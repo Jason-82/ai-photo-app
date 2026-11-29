@@ -52,12 +52,11 @@ Use the **Connect** button at the top of the project dashboard, and **Project Se
 
 Use the transaction pooler string, not the direct connection. The direct connection is IPv6-only, and Vercel only connects over IPv4. Database updates run through the pooler's session mode (the same host on port 5432), which the app switches to by itself.
 
-**Alternative: the integration.** Instead of copying, you can connect the project from Supabase:
+**About the integrations.**
 
-1. In your organization's **Integrations** page, choose **Vercel**, then **Install**.
-2. Then **Add new project connection**, and pick this Supabase project and your Vercel project (create the Vercel project in step 4 first).
-
-It copies `POSTGRES_URL`, `SUPABASE_URL` and `SUPABASE_SECRET_KEY` into Vercel, and the app reads those names. Don't install Supabase from the Vercel Marketplace: that creates a separate Supabase organization billed through Vercel, not your existing subscription.
+- **Supabase's Vercel integration** (your organization's **Integrations** page) can sync these values into Vercel. Supabase documents it for preview branches, which needs Supabase Branching (billed per branch-hour). For one production project, copying the three values is simpler.
+- If you do use it, the app reads the names it sets (`POSTGRES_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`), so there's nothing to rename.
+- Don't install Supabase from the Vercel Marketplace. That creates a separate Supabase organization billed through Vercel, not your existing subscription.
 
 ## 3. Set up sign-in email (Resend)
 
