@@ -61,7 +61,7 @@ Use the **Connect** button at the top of the project dashboard, and **Project Se
 | `SUPABASE_URL` | **Project Settings**, then **Data API** (or **API**): the project URL, `https://<ref>.supabase.co` |
 | `SUPABASE_SECRET_KEY` | **Project Settings**, then **API Keys**: a **secret** key, `sb_secret_...`. This key reads and writes everything, so it only ever goes into Vercel's settings, never into code or chat. |
 
-Use the shared pooler string. Any host like `db.<ref>.supabase.co` is the direct connection or Pro's dedicated pooler, on either port 5432 or 6543. Both are IPv6-only, and Vercel only connects over IPv4. The build checks for this and for a leftover `[YOUR-PASSWORD]`. Database updates run through the pooler's session mode (the same host on port 5432), which the app switches to by itself.
+Use the shared pooler string. Any host like `db.<ref>.supabase.co` is the direct connection or Pro's dedicated pooler, on either port 5432 or 6543. Both are IPv6-only, and Vercel only connects over IPv4. The build checks for this and for a leftover `[YOUR-PASSWORD]`. The exception is if you've bought Supabase's IPv4 add-on: then set `SUPABASE_IPV4_ADDON=true`. Database updates run through the pooler's session mode (the same host on port 5432), which the app switches to by itself.
 
 **About the integrations.**
 
@@ -121,7 +121,7 @@ What a few of these do:
 
 - `ALLOW_MOCK_DRIVERS_IN_PRODUCTION=true` uses the mock image model and checks. Images are placeholders, and the checkout hands out free credits. Keep a demo private (step 6).
   - The build log and `/api/health` both say when a deployment is in demo mode.
-  - It only allows an all-mock setup. Once you set a real image model, the build refuses the mock selfie, face, LLM and payment drivers, because those checks stop people making images of someone else.
+  - It only allows an all-mock setup. Once you set a real image model, demo mode ends and every production check applies again, so the build lists any mock driver still set. Real selfie and face checks are what stop people making images of someone else.
 - `C2PA_DEV_CERTS=true` signs Content Credentials with a throwaway certificate, so files show as "untrusted signer".
 - `ENABLE_EXPERIMENTAL_COREPACK=1` makes Vercel use the exact pnpm version in `package.json`.
 

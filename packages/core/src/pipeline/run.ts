@@ -5,7 +5,7 @@ import { buildPrompt, defaultPose, harmonizePrompt, type Outfit } from "../conte
 import { checkText } from "../content/rules";
 import { refundRequest } from "../credits/ledger";
 import { getDb } from "../db/client";
-import { candidates, flags, modelCalls, presets, requests, results, type SceneSpec, uploads } from "../db/schema";
+import { candidates, flags, modelCalls, presets, requests, results, type SceneSpec, uploads, users } from "../db/schema";
 import { env } from "../env";
 import { UserError } from "../errors";
 import { recordEvent } from "../events";
@@ -20,6 +20,7 @@ import { getStorage, keys } from "../storage";
 import type { CallContext } from "../telemetry";
 import { getUser } from "../users";
 import { deliverResult } from "./deliver";
+import { LeaseLostError } from "./lease";
 import { TERMINAL_STATUSES } from "./requests";
 import { scoreCandidate } from "./score";
 import { type PipelineSettings, pipelineSettings } from "./settings";
@@ -62,13 +63,6 @@ export function sceneFromPreset(p: PresetRow, req: Pick<RequestRow, "mode" | "co
   };
 }
 
-/** This run no longer holds the request (a newer run took it over, or it already finished): stop without writing. */
-export class LeaseLostError extends Error {
-  constructor(requestId: string) {
-    super(`Run lost its lease on request ${requestId}`);
-  }
-}
-
 /**
  * Write to the request only while this run holds it: `attempts` identifies
  * the run (each claim bumps it), and finished requests are never changed.
@@ -97,6 +91,9 @@ async function finish(
   extra: Partial<typeof requests.$inferInsert> = {},
 ): Promise<void> {
   const outcome = await getDb().transaction(async (tx) => {
+    // Lock the user before the request, the same order an account deletion's cascade takes, so the two can't deadlock.
+    const [owner] = await tx.select({ id: users.id }).from(users).where(eq(users.id, req.userId)).for("no key update");
+    if (!owner) return null;
     const [current] = await tx
       .select({ status: requests.status, attempts: requests.attempts })
       .from(requests)
@@ -620,6 +617,7 @@ async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortCo
       const r = await deliverResult({
         userId: req.userId,
         requestId: req.id,
+        runAttempts: req.attempts,
         candidateId: c.id,
         rank: delivered + 1,
         image,
@@ -632,6 +630,10 @@ async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortCo
       if (delivered === 1) await update(req, { firstResultAt: new Date() });
     }
 
+    // Count what's actually stored: a racing run may have delivered too.
+    delivered = (
+      (await db.select({ n: sql<number>`count(*)::int` }).from(results).where(eq(results.requestId, req.id))) as [{ n: number }]
+    )[0].n;
     await flagSafetyFailures(req);
     const [{ total }] = (await db
       .select({ total: sql<string>`coalesce(sum(${modelCalls.costUsd}), 0)::text` })

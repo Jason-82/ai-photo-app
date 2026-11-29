@@ -103,6 +103,8 @@ const schema = z.object({
   /** The database server's CA certificate (PEM, or the PEM base64-encoded). Supabase: Database settings, SSL Configuration. */
   DATABASE_CA_CERT: z.string().optional(),
   DATABASE_POOL_MAX: z.coerce.number().default(() => (process.env.VERCEL ? 5 : 10)),
+  /** Set when the Supabase project has the IPv4 add-on, so its direct connection and dedicated pooler work from Vercel. */
+  SUPABASE_IPV4_ADDON: bool.default(false),
 
   // Background jobs: "queue" runs them on the pg-boss worker (apps/worker);
   // "inline" runs them inside the web app's functions after the response
@@ -284,7 +286,7 @@ export function productionProblems(e: Env): string[] {
     problems.push("STORAGE_SECRET must be set to a random value of at least 32 characters");
   if (/@localhost[:/]|@127\.0\.0\.1[:/]/.test(e.DATABASE_URL) && vercel)
     problems.push("DATABASE_URL must point at your hosted database (on Supabase: the transaction pooler connection string)");
-  problems.push(...databaseUrlProblems(e.DATABASE_URL, vercel));
+  problems.push(...databaseUrlProblems(e.DATABASE_URL, vercel && !e.SUPABASE_IPV4_ADDON));
   if (e.STORAGE_DRIVER === "s3" && !e.S3_BUCKET) problems.push("S3_BUCKET is required for STORAGE_DRIVER=s3");
   if (e.STORAGE_DRIVER === "s3" && !s3ProviderName(e.S3_ENDPOINT, e.STORAGE_PROVIDER_NAME))
     problems.push("STORAGE_PROVIDER_NAME is required for this S3_ENDPOINT: the company storing the files is named in the consent text");
@@ -312,17 +314,13 @@ export function productionProblems(e: Env): string[] {
   // Demos may use mocks, but never mock identity and safety checks (or free credits) next to a real image
   // model: the selfie and face checks are what stop people making realistic images of someone else.
   const realImageModel = e.PRIMARY_MODEL !== "mock" || (e.FALLBACK_MODEL !== "" && e.FALLBACK_MODEL !== "mock");
-  if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION && realImageModel) {
-    for (const [name, value] of [
-      ["FACE_DRIVER", e.FACE_DRIVER],
-      ["LIVENESS_DRIVER", e.LIVENESS_DRIVER],
-      ["LLM_DRIVER", e.LLM_DRIVER],
-      ["PAYMENTS_DRIVER", e.PAYMENTS_DRIVER],
-    ] as const) {
-      if (value === "mock") problems.push(`${name}=mock can't be used with a real image model, even with ALLOW_MOCK_DRIVERS_IN_PRODUCTION`);
-    }
-  }
-  if (!e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) {
+  // Demo mode covers all-mock setups only. Once a real image model is set, every production check applies again.
+  const demo = e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION && !realImageModel;
+  if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION && realImageModel)
+    problems.push(
+      "ALLOW_MOCK_DRIVERS_IN_PRODUCTION is for all-mock demos: remove it (and C2PA_DEV_CERTS) now that a real image model is set",
+    );
+  if (!demo) {
     for (const [name, value] of [
       ["FACE_DRIVER", e.FACE_DRIVER],
       ["LIVENESS_DRIVER", e.LIVENESS_DRIVER],
@@ -353,7 +351,7 @@ function databaseUrlProblems(url: string, vercel: boolean): string[] {
   // db.<ref>.supabase.co is the direct connection (5432) or the dedicated pooler (6543): IPv6 unless you buy the IPv4 add-on.
   if (vercel && /^db\.[a-z0-9]+\.supabase\.co$/.test(u.hostname))
     problems.push(
-      "DATABASE_URL uses Supabase's direct connection or dedicated pooler (db.<ref>.supabase.co), which Vercel can't reach over IPv4. Use the shared pooler: Connect, Transaction pooler, a host ending in .pooler.supabase.com, port 6543",
+      "DATABASE_URL uses Supabase's direct connection or dedicated pooler (db.<ref>.supabase.co), which Vercel can't reach over IPv4. Use the shared pooler: Connect, Transaction pooler, a host ending in .pooler.supabase.com, port 6543 (or set SUPABASE_IPV4_ADDON=true if you bought Supabase's IPv4 add-on)",
     );
   if (u.hostname.endsWith(".pooler.supabase.com") && !decodeURIComponent(u.username).includes("."))
     problems.push(

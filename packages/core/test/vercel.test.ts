@@ -124,6 +124,27 @@ describe("job leases (serverless runs can die part way)", () => {
     expect(await balance(user.id)).toBe(before);
   });
 
+  it("doesn't store a photo from a run that no longer holds the request", async () => {
+    const { deliverResult } = await import("../src/pipeline/deliver");
+    const { req } = await newRequest();
+    await runRequest(req.id);
+    const before = await getDb().select().from(results).where(eq(results.requestId, req.id));
+    const image = await portrait();
+    await expect(
+      deliverResult({
+        userId: req.userId,
+        requestId: req.id,
+        runAttempts: 99,
+        candidateId: crypto.randomUUID(),
+        rank: 5,
+        image,
+        mode: "reimagine",
+        modelLabel: "test",
+      }),
+    ).rejects.toThrow(/lost its lease/);
+    expect(await getDb().select().from(results).where(eq(results.requestId, req.id))).toHaveLength(before.length);
+  });
+
   it("never refunds a request twice, even outside finish()", async () => {
     const { grantCredits } = await import("../src/credits/ledger");
     const { user, req } = await newRequest();
@@ -369,6 +390,12 @@ describe("production readiness on Vercel", () => {
     expect(text("postgres://postgres:pw@db.abcdefghijklmnop.supabase.co:5432/postgres")).toMatch(/shared pooler/);
     expect(text("postgres://postgres:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres")).toMatch(/postgres\.<project-ref>/);
     expect(text("postgres://postgres.abc:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres")).not.toMatch(/DATABASE_URL/);
+    // With Supabase's IPv4 add-on the direct host is reachable, so it's allowed.
+    const addon = asVercel({
+      DATABASE_URL: "postgres://postgres:pw@db.abcdefghijklmnop.supabase.co:5432/postgres",
+      SUPABASE_IPV4_ADDON: "true",
+    });
+    expect(productionProblems(addon).join("\n")).not.toMatch(/shared pooler/);
   });
 
   it("wants a real sender address for Resend", () => {
@@ -393,12 +420,20 @@ describe("production readiness on Vercel", () => {
     expect(productionProblems(e)).toEqual([]);
   });
 
-  it("never allows mock identity checks or free credits next to a real image model", () => {
-    const e = asVercel({ ALLOW_MOCK_DRIVERS_IN_PRODUCTION: "true", PRIMARY_MODEL: "nano-banana-2.1", FACE_DRIVER: "rekognition" });
+  it("ends demo mode once a real image model is set, so every production check applies", () => {
+    const e = asVercel({
+      ALLOW_MOCK_DRIVERS_IN_PRODUCTION: "true",
+      C2PA_DEV_CERTS: "true",
+      PRIMARY_MODEL: "nano-banana-2.1",
+      FACE_DRIVER: "rekognition",
+    });
     const problems = productionProblems(e).join("\n");
-    expect(problems).toMatch(/LIVENESS_DRIVER=mock can't be used with a real image model/);
-    expect(problems).toMatch(/LLM_DRIVER=mock can't be used with a real image model/);
-    expect(problems).toMatch(/PAYMENTS_DRIVER=mock can't be used with a real image model/);
+    expect(problems).toMatch(/ALLOW_MOCK_DRIVERS_IN_PRODUCTION is for all-mock demos/);
+    expect(problems).toMatch(/LIVENESS_DRIVER=mock is not allowed/);
+    expect(problems).toMatch(/LLM_DRIVER=mock is not allowed/);
+    expect(problems).toMatch(/CUTOUT_DRIVER=mock is not allowed/);
+    expect(problems).toMatch(/PAYMENTS_DRIVER=mock is not allowed/);
+    expect(problems).toMatch(/C2PA_DEV_CERTS=true is for demos/);
     expect(problems).not.toMatch(/FACE_DRIVER=mock/);
   });
 

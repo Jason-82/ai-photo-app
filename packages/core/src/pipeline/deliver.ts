@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { getDb } from "../db/client";
-import { type RequestMode, results } from "../db/schema";
+import { type RequestMode, requests, results, users } from "../db/schema";
 import { env } from "../env";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { recordEvent } from "../events";
@@ -10,11 +10,14 @@ import { phash } from "../images/phash";
 import { labelImage } from "../labeler/c2pa";
 import { applyInvisibleWatermark } from "../labeler/watermark";
 import { getStorage, keys } from "../storage";
+import { LeaseLostError } from "./lease";
 import { isBlockedImage } from "./uploads";
 
 export type DeliverInput = {
   userId: string;
   requestId: string;
+  /** The delivering run's attempt number: the result is only stored while that run still holds the request. */
+  runAttempts?: number;
   candidateId: string;
   rank: number;
   image: Buffer;
@@ -56,26 +59,45 @@ export async function deliverResult(input: DeliverInput) {
   const previewKey = keys.resultPreview(input.userId, resultId);
   await storage.put(fullKey, full.data, "image/jpeg");
   await storage.put(previewKey, preview.data, "image/jpeg");
-  const [row] = await getDb()
-    .insert(results)
-    .values({
-      id: resultId,
-      requestId: input.requestId,
-      candidateId: input.candidateId,
-      userId: input.userId,
-      rank: input.rank,
-      imageKey: fullKey,
-      previewKey,
-      c2paManifestId: full.manifestLabel,
-      phash: hash,
-      width: meta.width ?? 0,
-      height: meta.height ?? 0,
-    })
-    // Another run of the same request already delivered this candidate.
-    .onConflictDoNothing({ target: results.candidateId })
-    .returning();
+  const discard = () => Promise.all([storage.delete(fullKey), storage.delete(previewKey)]);
+  const row = await getDb().transaction(async (tx) => {
+    if (input.runAttempts !== undefined) {
+      // Same lock order as finish(): the user, then the request. Waits for a finish() in progress, then re-checks.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, input.userId)).for("key share");
+      const [current] = await tx
+        .select({ status: requests.status, attempts: requests.attempts })
+        .from(requests)
+        .where(eq(requests.id, input.requestId))
+        .for("share");
+      if (!current || current.attempts !== input.runAttempts || ["complete", "partial", "failed", "refused"].includes(current.status))
+        return "lost" as const;
+    }
+    const [inserted] = await tx
+      .insert(results)
+      .values({
+        id: resultId,
+        requestId: input.requestId,
+        candidateId: input.candidateId,
+        userId: input.userId,
+        rank: input.rank,
+        imageKey: fullKey,
+        previewKey,
+        c2paManifestId: full.manifestLabel,
+        phash: hash,
+        width: meta.width ?? 0,
+        height: meta.height ?? 0,
+      })
+      // Another run of the same request already delivered this candidate.
+      .onConflictDoNothing({ target: results.candidateId })
+      .returning();
+    return inserted;
+  });
+  if (row === "lost") {
+    await discard();
+    throw new LeaseLostError(input.requestId);
+  }
   if (!row) {
-    await Promise.all([storage.delete(fullKey), storage.delete(previewKey)]);
+    await discard();
     return null;
   }
   return row;
