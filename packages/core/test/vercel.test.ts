@@ -1,9 +1,9 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { balance } from "../src/credits/ledger";
 import { closeDb, getDb, poolConfig } from "../src/db/client";
 import { migrationUrl, runMigrations } from "../src/db/migrate";
-import { requests, users } from "../src/db/schema";
+import { modelCalls, requests, results, users } from "../src/db/schema";
 import { type Env, env, productionProblems, readEnv } from "../src/env";
 import { dispatch, findStuckJobs, setBackgroundRunner } from "../src/jobs";
 import { pemFromEnv } from "../src/pem";
@@ -51,19 +51,76 @@ describe("job leases (serverless runs can die part way)", () => {
     expect(done.leaseUntil).toBeNull();
   });
 
-  it("never clears a lease that a newer run took over", async () => {
+  it("stops a run that lost its lease, without touching the newer run's state", async () => {
     const { req } = await newRequest();
     const first = runRequest(req.id);
-    // While the first run works, pretend its lease lapsed and a recovery run claimed the request.
-    await new Promise((r) => setTimeout(r, 30));
+    // Once the first run is generating, pretend its lease lapsed and a recovery run claimed the request.
+    for (let i = 0; i < 400 && (await reload(req.id)).status !== "generating"; i++) await new Promise((r) => setTimeout(r, 5));
     await getDb()
       .update(requests)
       .set({ attempts: sql`${requests.attempts} + 1`, leaseUntil: sql`now() + interval '60 seconds'` })
       .where(eq(requests.id, req.id));
     await first;
     const after = await reload(req.id);
+    expect(after.status).not.toBe("complete"); // the first run stopped instead of finishing
     expect(after.attempts).toBe(2);
-    expect(after.leaseUntil).not.toBeNull(); // the first run released only its own lease
+    expect(after.leaseUntil).not.toBeNull(); // and released only its own lease
+    // When the newer run's lease lapses too, recovery finishes the request.
+    await getDb().update(requests).set({ leaseUntil: sql`now() - interval '1 second'` }).where(eq(requests.id, req.id));
+    await runRequest(req.id);
+    const done = await reload(req.id);
+    expect(done.status).toBe("complete");
+    expect(await getDb().select().from(results).where(eq(results.requestId, req.id))).toHaveLength(4);
+  });
+
+  it("reuses the scene an earlier run wrote instead of asking the scene writer again", async () => {
+    const u = await verifiedUser();
+    const { upload } = await processUpload(u.id, await portrait());
+    await runCutout(upload.id);
+    const req = await createRequest(
+      u.id,
+      { uploadIds: [upload.id], userText: "on a rooftop in Lisbon at sunset", mode: "reimagine" },
+      { enqueue: false },
+    );
+    const sceneCalls = async () =>
+      (
+        await getDb()
+          .select()
+          .from(modelCalls)
+          .where(and(eq(modelCalls.requestId, req.id), eq(modelCalls.operation, "prompt_writer")))
+      ).length;
+    await runRequest(req.id);
+    const first = await reload(req.id);
+    expect(first.status).toBe("complete");
+    expect(await sceneCalls()).toBe(1);
+    // As if the run had died after writing the scene: resume it.
+    await getDb()
+      .update(requests)
+      .set({ status: "generating", leaseUntil: sql`now() - interval '1 second'` })
+      .where(eq(requests.id, req.id));
+    await runRequest(req.id);
+    expect(await sceneCalls()).toBe(1);
+    expect((await reload(req.id)).prompt).toBe(first.prompt);
+  });
+
+  it("keeps delivered photos as a partial result, without a refund, when it gives up", async () => {
+    const { user, req } = await newRequest();
+    await runRequest(req.id);
+    expect((await reload(req.id)).status).toBe("complete");
+    const before = await balance(user.id);
+    // Say only two photos had been delivered when runs started dying, until the attempts cap.
+    const delivered = await getDb().select().from(results).where(eq(results.requestId, req.id));
+    for (const r of delivered.slice(2)) await getDb().delete(results).where(eq(results.id, r.id));
+    await getDb()
+      .update(requests)
+      .set({ status: "finishing", attempts: env().MAX_REQUEST_ATTEMPTS, leaseUntil: sql`now() - interval '1 second'` })
+      .where(eq(requests.id, req.id));
+    await runRequest(req.id);
+    const done = await reload(req.id);
+    expect(done.status).toBe("partial");
+    expect(done.note).toBe("Only 2 of 4 versions could be finished.");
+    expect(done.refundedAt).toBeNull();
+    expect(await balance(user.id)).toBe(before);
   });
 
   it("finds requests whose run died, and leaves live ones alone", async () => {
@@ -165,6 +222,16 @@ describe("database connection settings", () => {
     }
   });
 
+  it("keeps an explicit request to verify the server", () => {
+    const full = poolConfig("postgres://u:p@db.example.com:5432/x?sslmode=verify-full");
+    expect(full.ssl).toEqual({ rejectUnauthorized: true });
+    const ca = poolConfig("postgres://u:p@db.example.com:5432/x?sslmode=verify-ca") as { ssl: { checkServerIdentity?: unknown } };
+    expect(typeof ca.ssl.checkServerIdentity).toBe("function");
+    expect(() => poolConfig("postgres://u:p@db.example.com/x?sslmode=verify-full&sslrootcert=/nonexistent/ca.pem")).toThrow(
+      /DATABASE_CA_CERT/,
+    );
+  });
+
   it("skips TLS for local databases and honors sslmode=disable", () => {
     expect(poolConfig("postgres://app:app@localhost:5432/app").ssl).toBe(false);
     expect(poolConfig("postgres://u:p@db.example.com/x?sslmode=disable").ssl).toBe(false);
@@ -192,6 +259,41 @@ describe("migrations", () => {
   it("can run twice at once (deploys take turns) and again with nothing to do", async () => {
     await Promise.all([runMigrations(), runMigrations()]);
     await runMigrations();
+  });
+});
+
+describe("processors named in the consent text", () => {
+  it("names the company behind an S3-compatible endpoint", async () => {
+    const { s3ProviderName } = await import("../src/storage/provider-name");
+    expect(s3ProviderName(undefined)).toBe("Amazon Web Services");
+    expect(s3ProviderName("https://acct.r2.cloudflarestorage.com")).toBe("Cloudflare");
+    expect(s3ProviderName("https://abc.storage.supabase.co/storage/v1/s3")).toBe("Supabase");
+    expect(s3ProviderName("https://minio.example.net")).toBeUndefined();
+    expect(s3ProviderName("https://minio.example.net", "Example Hosting Ltd")).toBe("Example Hosting Ltd");
+  });
+
+  it("lists Supabase and Vercel when the app runs there", async () => {
+    const { biometricConsentText, storageProcessors } = await import("../src/content/consent");
+    const keys = ["VERCEL", "DATABASE_URL", "STORAGE_DRIVER", "SUPABASE_URL", "SUPABASE_SECRET_KEY"];
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    try {
+      setEnv({
+        VERCEL: "1",
+        DATABASE_URL: "postgres://postgres.abc:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres",
+        STORAGE_DRIVER: "supabase",
+        SUPABASE_URL: "https://abc.supabase.co",
+        SUPABASE_SECRET_KEY: "sb_secret_x",
+      });
+      expect(storageProcessors()).toEqual([
+        { name: "Supabase", role: "stores our database and files" },
+        { name: "Vercel", role: "hosts the app" },
+      ]);
+      expect(biometricConsentText()).toContain(
+        "AWS, which runs these checks; Supabase, which stores our database and files; and Vercel, which hosts the app",
+      );
+    } finally {
+      setEnv(saved);
+    }
   });
 });
 
@@ -253,6 +355,22 @@ describe("production readiness on Vercel", () => {
       C2PA_DEV_CERTS: "true",
     });
     expect(productionProblems(e)).toEqual([]);
+  });
+
+  it("never allows mock identity checks or free credits next to a real image model", () => {
+    const e = asVercel({ ALLOW_MOCK_DRIVERS_IN_PRODUCTION: "true", PRIMARY_MODEL: "nano-banana-2.1", FACE_DRIVER: "rekognition" });
+    const problems = productionProblems(e).join("\n");
+    expect(problems).toMatch(/LIVENESS_DRIVER=mock can't be used with a real image model/);
+    expect(problems).toMatch(/LLM_DRIVER=mock can't be used with a real image model/);
+    expect(problems).toMatch(/PAYMENTS_DRIVER=mock can't be used with a real image model/);
+    expect(problems).not.toMatch(/FACE_DRIVER=mock/);
+  });
+
+  it("asks who stores the files when the S3 endpoint isn't a known provider", () => {
+    const unknown = asVercel({ STORAGE_DRIVER: "s3", S3_BUCKET: "b", S3_ENDPOINT: "https://minio.example.net" });
+    expect(productionProblems(unknown).join("\n")).toMatch(/STORAGE_PROVIDER_NAME is required/);
+    const r2 = asVercel({ STORAGE_DRIVER: "s3", S3_BUCKET: "b", S3_ENDPOINT: "https://acct.r2.cloudflarestorage.com" });
+    expect(productionProblems(r2).join("\n")).not.toMatch(/STORAGE_PROVIDER_NAME/);
   });
 
   it("picks up the variables Supabase's Vercel integration syncs", () => {

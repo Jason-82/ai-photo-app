@@ -7,12 +7,17 @@ import { NextResponse } from "next/server";
  * answers. Open it in a browser; "ok": true means the basics are in place.
  */
 export async function GET() {
-  const body: { ok: boolean; problems: string[]; database?: "ok" | "unreachable"; imageLibraries?: "ok" | "failed" } = {
-    ok: false,
-    problems: [],
-  };
+  const body: {
+    ok: boolean;
+    demo?: boolean;
+    problems: string[];
+    database?: "ok" | "unreachable";
+    imageLibraries?: "ok" | "failed";
+  } = { ok: false, problems: [] };
   try {
     const e = readEnv();
+    // Demo mode: mock providers (placeholder images, no real identity checks).
+    if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) body.demo = true;
     body.problems = e.NODE_ENV === "production" ? productionProblems(e) : [];
     if (!body.problems.length) {
       const { getPool } = await import("@app/core/db/client");

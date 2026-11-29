@@ -75,7 +75,8 @@ export class MockFaceService implements FaceService {
 /**
  * Development stand-in for Rekognition Face Liveness: the browser captures a
  * camera frame and posts it to the session; there is no real liveness check.
- * Never enabled in production (env.ts refuses LIVENESS_DRIVER=mock there).
+ * Never with real users: production refuses LIVENESS_DRIVER=mock, except in an all-mock demo
+ * (ALLOW_MOCK_DRIVERS_IN_PRODUCTION with the mock image model).
  * Captures live in private storage so this works across processes.
  */
 export class MockLivenessService implements LivenessService {

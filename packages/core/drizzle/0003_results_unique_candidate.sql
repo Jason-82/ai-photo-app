@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "results_candidate_idx" ON "results" USING btree ("candidate_id");

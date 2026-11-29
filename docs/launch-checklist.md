@@ -9,6 +9,7 @@ Before the beta (Gate A passed) and before the public launch. Items marked **cou
 - [ ] Texas CUBI, Washington's biometric law and My Health My Data Act, Colorado's biometric amendment, and California CPRA. Also the EU AI Act Article 50 if you expand to the EU.
 - [ ] The visible-AI-mark default, the swimwear and kissing policies, and partial-result refunds ([spec-review.md](spec-review.md#decisions-i-need-from-you)).
 - [ ] The TAKE IT DOWN Act process: a named owner, an on-call rota for the 48-hour clock, and `TAKEDOWN_NOTIFY_EMAILS` set.
+- [ ] Re-consent: if the consent text changes after launch (a new processor, say), decide whether existing users must accept it again. Today the app records the exact version and a hash of the text, but only asks users who haven't consented at all.
 - [ ] Data processing agreements with every processor named in the consent text and policies: AWS, Supabase (its DPA treats biometric data as sensitive data and requires your explicit consent first), Vercel, the image-model providers, Anthropic, Stripe and Resend.
 
 ## AWS (Rekognition, S3)

@@ -1,4 +1,5 @@
 import { PgBoss } from "pg-boss";
+import { poolConfig } from "../db/client";
 import { env } from "../env";
 
 export const QUEUES = {
@@ -24,8 +25,11 @@ g.__appBoss ??= {};
 const holder = g.__appBoss;
 
 async function start(role: "worker" | "client"): Promise<PgBoss> {
+  // The same connection settings (TLS included) as the app's own pool.
+  const { connectionString, ssl } = poolConfig(env().DATABASE_URL);
   const boss = new PgBoss({
-    connectionString: env().DATABASE_URL,
+    connectionString,
+    ssl,
     max: role === "worker" ? 10 : 3,
     // Only workers run maintenance and cron; the web app just enqueues.
     supervise: role === "worker",

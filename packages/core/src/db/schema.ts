@@ -379,6 +379,8 @@ export const results = pgTable(
     index("results_user_idx").on(t.userId, t.createdAt),
     index("results_request_idx").on(t.requestId),
     index("results_phash_idx").on(t.phash),
+    // One result per candidate, even if two runs of a request race to deliver it.
+    uniqueIndex("results_candidate_idx").on(t.candidateId),
   ],
 );
 

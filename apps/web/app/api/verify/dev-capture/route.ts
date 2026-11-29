@@ -3,7 +3,7 @@ import { normalizePhoto } from "@app/core/images/process";
 import { z } from "zod";
 import { ApiError, apiUser, json, readImageFile, route } from "@/lib/api";
 
-/** Development only: the camera frame for a mock liveness session. Absent in production. */
+/** The camera frame for a mock liveness session: development, or an all-mock demo. 404 with real liveness. */
 export const POST = route(async (req) => {
   await apiUser(req, { allowOnboarding: true });
   const svc = getLivenessService();

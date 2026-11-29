@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
+import { s3ProviderName } from "./storage/provider-name";
 
 /**
  * Load the monorepo-root .env (if present) without overriding variables that
@@ -132,6 +133,8 @@ const schema = z.object({
   S3_ENDPOINT: z.string().optional(),
   S3_FORCE_PATH_STYLE: bool.default(false),
   S3_KMS_KEY_ID: z.string().optional(),
+  /** Who stores the files when S3_ENDPOINT isn't a provider the app recognizes (named in the consent text). */
+  STORAGE_PROVIDER_NAME: z.string().optional(),
   /** "none" for S3-compatible stores that reject the header (some encrypt everything anyway, like R2 and Supabase). */
   S3_SERVER_SIDE_ENCRYPTION: z.enum(["AES256", "none"]).default("AES256"),
   SIGNED_URL_TTL_SECONDS: num(600),
@@ -282,6 +285,8 @@ export function productionProblems(e: Env): string[] {
   if (/@localhost[:/]|@127\.0\.0\.1[:/]/.test(e.DATABASE_URL) && vercel)
     problems.push("DATABASE_URL must point at your hosted database (on Supabase: the transaction pooler connection string)");
   if (e.STORAGE_DRIVER === "s3" && !e.S3_BUCKET) problems.push("S3_BUCKET is required for STORAGE_DRIVER=s3");
+  if (e.STORAGE_DRIVER === "s3" && !s3ProviderName(e.S3_ENDPOINT, e.STORAGE_PROVIDER_NAME))
+    problems.push("STORAGE_PROVIDER_NAME is required for this S3_ENDPOINT: the company storing the files is named in the consent text");
   if (e.STORAGE_DRIVER === "supabase" && (!e.SUPABASE_URL || !e.SUPABASE_SECRET_KEY))
     problems.push("SUPABASE_URL and SUPABASE_SECRET_KEY are required for STORAGE_DRIVER=supabase");
   // Vercel's filesystem is read-only and not shared between instances.
@@ -300,6 +305,19 @@ export function productionProblems(e: Env): string[] {
   if (e.EMAIL_DRIVER === "resend" && !e.RESEND_API_KEY) problems.push("RESEND_API_KEY is required");
   if (e.EMAIL_DRIVER === "resend" && /@example\.com>?$/.test(e.EMAIL_FROM))
     problems.push("EMAIL_FROM must use a domain you verified in Resend (for a first test: Elsewhere <onboarding@resend.dev>)");
+  // Demos may use mocks, but never mock identity and safety checks (or free credits) next to a real image
+  // model: the selfie and face checks are what stop people making realistic images of someone else.
+  const realImageModel = e.PRIMARY_MODEL !== "mock" || (e.FALLBACK_MODEL !== "" && e.FALLBACK_MODEL !== "mock");
+  if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION && realImageModel) {
+    for (const [name, value] of [
+      ["FACE_DRIVER", e.FACE_DRIVER],
+      ["LIVENESS_DRIVER", e.LIVENESS_DRIVER],
+      ["LLM_DRIVER", e.LLM_DRIVER],
+      ["PAYMENTS_DRIVER", e.PAYMENTS_DRIVER],
+    ] as const) {
+      if (value === "mock") problems.push(`${name}=mock can't be used with a real image model, even with ALLOW_MOCK_DRIVERS_IN_PRODUCTION`);
+    }
+  }
   if (!e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) {
     for (const [name, value] of [
       ["FACE_DRIVER", e.FACE_DRIVER],

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { attachDatabasePool } from "@vercel/functions";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -20,14 +21,17 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "postgres
 const SSL_PARAMS = ["sslmode", "sslrootcert", "sslcert", "sslkey", "sslnegotiation", "uselibpqcompat"];
 
 /**
- * Pool settings for a connection string. TLS comes from DATABASE_SSL, not the
- * URL: node-postgres reads `sslmode=require` (which Supabase's Vercel
- * integration adds) as "verify against public CAs", and Supabase's
- * certificates come from its own CA, so those connections would fail.
+ * Pool settings for a connection string. TLS comes from DATABASE_SSL rather
+ * than letting node-postgres read the URL: it treats `sslmode=require` (which
+ * Supabase's Vercel integration adds) as "verify against public CAs", and
+ * Supabase's certificates come from its own CA, so those connections fail.
  *
- * - auto (default): no TLS for local hosts; otherwise TLS, verified against
- *   DATABASE_CA_CERT when it's set, encrypted but unverified when it isn't.
- * - off, require (encrypt only) or verify (system CAs plus DATABASE_CA_CERT).
+ * - auto (default): no TLS for local hosts. A URL asking for verify-full or
+ *   verify-ca gets that (its sslrootcert file, or DATABASE_CA_CERT, is the
+ *   CA). Otherwise TLS, verified against DATABASE_CA_CERT when it's set,
+ *   encrypted but unverified when it isn't (Supabase's baseline).
+ * - off; require (encrypt only); verify (check the certificate and host name
+ *   against DATABASE_CA_CERT when set, else the system's CAs).
  */
 export function poolConfig(url: string, opts: { max?: number } = {}): pg.PoolConfig {
   const e = env();
@@ -38,18 +42,33 @@ export function poolConfig(url: string, opts: { max?: number } = {}): pg.PoolCon
     throw new Error("The database URL isn't a valid URL. If the password has special characters, URL-encode them (for example @ as %40).");
   }
   const urlMode = u.searchParams.get("sslmode");
+  const rootCert = u.searchParams.get("sslrootcert");
   for (const p of SSL_PARAMS) u.searchParams.delete(p);
   let mode = e.DATABASE_SSL;
+  const hostCheck = urlMode !== "verify-ca";
   if (mode === "auto") {
     const local = LOCAL_HOSTS.has(u.hostname) || u.hostname.endsWith(".local") || u.hostname.endsWith(".internal");
-    mode = urlMode === "disable" || (local && !urlMode) ? "off" : e.DATABASE_CA_CERT ? "verify" : "require";
+    if (urlMode === "disable" || (local && !urlMode)) mode = "off";
+    else if (urlMode === "verify-full" || urlMode === "verify-ca" || e.DATABASE_CA_CERT) mode = "verify";
+    else mode = "require";
+  }
+  let ca: string | undefined;
+  if (mode === "verify") {
+    if (e.DATABASE_CA_CERT) ca = pemFromEnv(e.DATABASE_CA_CERT);
+    else if (rootCert && rootCert !== "system") {
+      try {
+        ca = readFileSync(/*turbopackIgnore: true*/ rootCert, "utf8");
+      } catch {
+        throw new Error(`Can't read the database URL's sslrootcert file (${rootCert}). Put the certificate in DATABASE_CA_CERT instead.`);
+      }
+    }
   }
   const ssl: pg.PoolConfig["ssl"] =
     mode === "off"
       ? false
       : mode === "require"
         ? { rejectUnauthorized: false }
-        : { rejectUnauthorized: true, ...(e.DATABASE_CA_CERT ? { ca: pemFromEnv(e.DATABASE_CA_CERT) } : {}) };
+        : { rejectUnauthorized: true, ...(ca ? { ca } : {}), ...(hostCheck ? {} : { checkServerIdentity: () => undefined }) };
   return {
     connectionString: u.toString(),
     ssl,

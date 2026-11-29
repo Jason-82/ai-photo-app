@@ -110,6 +110,8 @@ openssl rand -hex 32
 What a few of these do:
 
 - `ALLOW_MOCK_DRIVERS_IN_PRODUCTION=true` uses the mock image model and checks. Images are placeholders, and the checkout hands out free credits. Keep a demo private (step 6).
+  - The build log and `/api/health` both say when a deployment is in demo mode.
+  - It only allows an all-mock setup. Once you set a real image model, the build refuses the mock selfie, face, LLM and payment drivers, because those checks stop people making images of someone else.
 - `C2PA_DEV_CERTS=true` signs Content Credentials with a throwaway certificate, so files show as "untrusted signer".
 - `ENABLE_EXPERIMENTAL_COREPACK=1` makes Vercel use the exact pnpm version in `package.json`.
 
@@ -142,7 +144,7 @@ After changing variables, redeploy: **Deployments**, then the latest one's menu,
 
 ## 5. Check the deployment
 
-1. Open `https://<your-project>.vercel.app/api/health`. It should say `"ok": true`, with the database and image libraries `"ok"`. If not, it lists what's wrong (setting names only, never values).
+1. Open `https://<your-project>.vercel.app/api/health`. It should say `"ok": true`, with the database and image libraries `"ok"` (and `"demo": true` in demo mode). If not, it lists what's wrong (setting names only, never values).
 2. Open the site and sign in with the email from `ADMIN_EMAILS`. The sign-in link arrives by email.
 3. Do the selfie check. In demo mode any clear photo of a face passes.
 4. Upload a photo and make a scene. The results should appear within a minute.

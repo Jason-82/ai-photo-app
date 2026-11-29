@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { env, onVercel } from "../env";
+import { s3ProviderName } from "../storage/provider-name";
 
 /**
  * Consent texts shown at signup. DRAFTS: counsel must review the biometric
@@ -17,17 +18,27 @@ export const TERMS_VERSION = "2026-11-draft-1";
  */
 export function storageProcessors(): { name: string; role: string }[] {
   const e = env();
-  const supabaseDb = /\.supabase\.(co|com)\b/.test(e.DATABASE_URL);
-  const supabaseFiles = e.STORAGE_DRIVER === "supabase";
-  const list: { name: string; role: string }[] = [];
-  if (supabaseDb || supabaseFiles)
-    list.push({
-      name: "Supabase",
-      role: supabaseDb && supabaseFiles ? "stores our database and files" : supabaseFiles ? "stores our files" : "stores our database",
-    });
-  if (e.STORAGE_DRIVER === "s3" && !e.S3_ENDPOINT) list.push({ name: "Amazon Web Services", role: "stores our files" });
-  if (onVercel()) list.push({ name: "Vercel", role: "hosts the app" });
-  return list;
+  const roles = new Map<string, Set<"database" | "files" | "hosting">>();
+  const add = (name: string, role: "database" | "files" | "hosting") => roles.set(name, (roles.get(name) ?? new Set()).add(role));
+  if (/\.supabase\.(co|com)\b/.test(e.DATABASE_URL)) add("Supabase", "database");
+  if (e.STORAGE_DRIVER === "supabase") add("Supabase", "files");
+  if (e.STORAGE_DRIVER === "s3") add(s3ProviderName(e.S3_ENDPOINT, e.STORAGE_PROVIDER_NAME) ?? "our file storage provider", "files");
+  if (onVercel()) add("Vercel", "hosting");
+  return [...roles].map(([name, r]) => ({
+    name,
+    role: [
+      r.has("hosting") ? "hosts the app" : "",
+      r.has("database") && r.has("files")
+        ? "stores our database and files"
+        : r.has("database")
+          ? "stores our database"
+          : r.has("files")
+            ? "stores our files"
+            : "",
+    ]
+      .filter(Boolean)
+      .join(" and "),
+  }));
 }
 
 /** "a", "a and b", or "a; b; and c" (the parts contain commas). */

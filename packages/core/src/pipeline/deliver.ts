@@ -25,7 +25,8 @@ export type DeliverInput = {
 
 /**
  * Spec step 6: every delivered file, preview included, carries C2PA Content
- * Credentials. Returns null if the image matches the removed-images list.
+ * Credentials. Returns null if the image matches the removed-images list, or
+ * if another run of the request already delivered this candidate.
  */
 export async function deliverResult(input: DeliverInput) {
   const storage = getStorage();
@@ -70,8 +71,14 @@ export async function deliverResult(input: DeliverInput) {
       width: meta.width ?? 0,
       height: meta.height ?? 0,
     })
+    // Another run of the same request already delivered this candidate.
+    .onConflictDoNothing({ target: results.candidateId })
     .returning();
-  return row!;
+  if (!row) {
+    await Promise.all([storage.delete(fullKey), storage.delete(previewKey)]);
+    return null;
+  }
+  return row;
 }
 
 /**

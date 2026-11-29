@@ -62,19 +62,72 @@ export function sceneFromPreset(p: PresetRow, req: Pick<RequestRow, "mode" | "co
   };
 }
 
-async function update(id: string, patch: Partial<typeof requests.$inferInsert>) {
-  await getDb().update(requests).set(patch).where(eq(requests.id, id));
+/** This run no longer holds the request (a newer run took it over, or it already finished): stop without writing. */
+export class LeaseLostError extends Error {
+  constructor(requestId: string) {
+    super(`Run lost its lease on request ${requestId}`);
+  }
 }
 
-async function finish(req: RequestRow, status: "failed" | "refused", note: string, error?: string) {
-  await getDb().transaction(async (tx) => {
+/**
+ * Write to the request only while this run holds it: `attempts` identifies
+ * the run (each claim bumps it), and finished requests are never changed.
+ * Throws LeaseLostError when another run has taken over.
+ */
+async function update(req: RequestRow, patch: Partial<typeof requests.$inferInsert>) {
+  const rows = await getDb()
+    .update(requests)
+    .set(patch)
+    .where(and(eq(requests.id, req.id), eq(requests.attempts, req.attempts), notInArray(requests.status, TERMINAL_STATUSES)))
+    .returning({ id: requests.id });
+  if (!rows.length) throw new LeaseLostError(req.id);
+}
+
+/**
+ * End a run early, once. With nothing delivered the request fails (or is
+ * refused) and the credit is refunded. If earlier runs already delivered
+ * photos, it ends as partial and keeps the charge, as a normal short result
+ * would. The request row is locked, so two runs can't both end it or refund.
+ */
+async function finish(
+  req: RequestRow,
+  status: "failed" | "refused",
+  note: string,
+  error?: string,
+  extra: Partial<typeof requests.$inferInsert> = {},
+): Promise<void> {
+  const outcome = await getDb().transaction(async (tx) => {
+    const [current] = await tx
+      .select({ status: requests.status, attempts: requests.attempts })
+      .from(requests)
+      .where(eq(requests.id, req.id))
+      .for("update");
+    if (!current || TERMINAL_STATUSES.includes(current.status) || current.attempts !== req.attempts) return null;
+    const [{ n }] = (await tx.select({ n: sql<number>`count(*)::int` }).from(results).where(eq(results.requestId, req.id))) as [
+      { n: number },
+    ];
+    const base = { error: error?.slice(0, 2000), completedAt: new Date(), statusDetail: null, ...extra };
+    if (n > 0 && status === "failed") {
+      const target = pipelineSettings().resultsPerRequest;
+      const complete = n >= target;
+      await tx
+        .update(requests)
+        .set({
+          ...base,
+          status: complete ? "complete" : "partial",
+          note: complete ? null : `Only ${n} of ${target} versions could be finished.`,
+        })
+        .where(eq(requests.id, req.id));
+      return "delivered" as const;
+    }
     await refundRequest(tx, req, `${status}: ${note}`);
     await tx
       .update(requests)
-      .set({ status, note, error: error?.slice(0, 2000), completedAt: new Date(), refundedAt: req.creditsCharged > 0 ? new Date() : null })
+      .set({ ...base, status, note, refundedAt: req.creditsCharged > 0 ? new Date() : null })
       .where(eq(requests.id, req.id));
+    return status;
   });
-  await recordEvent(req.userId, `request_${status}`, { requestId: req.id });
+  if (outcome) await recordEvent(req.userId, outcome === "delivered" ? "request_completed" : `request_${outcome}`, { requestId: req.id });
 }
 
 /** Spec step 3: write the scene prompt, applying the content rules first. */
@@ -84,6 +137,8 @@ async function prepareScene(
 ): Promise<{ scene: SceneSpec; prompt: string; preset?: PresetRow } | { refused: string }> {
   const db = getDb();
   const preset = req.scenePreset ? (await db.select().from(presets).where(eq(presets.id, req.scenePreset)))[0] : undefined;
+  // A resumed run keeps the scene and prompt an earlier run wrote, so all results match and nothing is moderated twice.
+  if (req.prompt && req.scene) return { scene: req.scene, prompt: req.prompt, preset };
   const promptArgs = (scene: SceneSpec) => ({
     mode: req.mode,
     scene,
@@ -448,11 +503,17 @@ export async function runRequest(requestId: string): Promise<void> {
   // Each claim bumps `attempts`, so it identifies this run: renewing and releasing only touch our own lease,
   // never one a newer run took after ours lapsed.
   const ours = and(eq(requests.id, requestId), eq(requests.attempts, req.attempts));
+  const lease = { lost: false };
   const renew = setInterval(() => {
     getDb()
       .update(requests)
       .set({ leaseUntil: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
       .where(and(ours, notInArray(requests.status, TERMINAL_STATUSES)))
+      .returning({ id: requests.id })
+      .then((rows) => {
+        // Taken over (or finished): the run stops at its next step instead of writing.
+        if (!rows.length) lease.lost = true;
+      })
       .catch((err) => console.error(`[pipeline] lease renewal failed for ${requestId}`, err));
   }, LEASE_RENEW_MS);
   renew.unref?.();
@@ -466,7 +527,7 @@ export async function runRequest(requestId: string): Promise<void> {
       );
       return;
     }
-    await runClaimed(req);
+    await runClaimed(req, lease);
   } finally {
     clearInterval(renew);
     await getDb()
@@ -477,7 +538,7 @@ export async function runRequest(requestId: string): Promise<void> {
   }
 }
 
-async function runClaimed(req: RequestRow): Promise<void> {
+async function runClaimed(req: RequestRow, lease: { lost: boolean }): Promise<void> {
   const requestId = req.id;
   const db = getDb();
   const settings = pipelineSettings();
@@ -488,7 +549,7 @@ async function runClaimed(req: RequestRow): Promise<void> {
     .where(and(eq(candidates.requestId, requestId), inArray(candidates.status, ["generating", "scoring"])));
 
   try {
-    await update(req.id, { status: "writing_prompt", startedAt: req.startedAt ?? new Date() });
+    await update(req, { status: "writing_prompt", startedAt: req.startedAt ?? new Date() });
     const user = await getUser(req.userId);
     if (user.status !== "active") return finish(req, "failed", "Your account isn't active.");
     const selfie = await loadSelfie(req.userId);
@@ -506,7 +567,7 @@ async function runClaimed(req: RequestRow): Promise<void> {
       });
       return;
     }
-    await update(req.id, { scene: scenePart.scene, prompt: scenePart.prompt, status: "generating" });
+    await update(req, { scene: scenePart.scene, prompt: scenePart.prompt, status: "generating" });
     const prepared: Prepared = { ...scenePart, ...(await prepareInputs(req)) };
 
     const model = getModel(req.model);
@@ -520,12 +581,12 @@ async function runClaimed(req: RequestRow): Promise<void> {
     let batch = req.batches;
     while ((await passedCount()) < settings.resultsPerRequest && batch < settings.maxBatches) {
       batch++;
-      await update(req.id, { batches: batch, status: batch === 1 ? "generating" : "checking", statusDetail: `batch ${batch}` });
+      await update(req, { batches: batch, status: batch === 1 ? "generating" : "checking", statusDetail: `batch ${batch}` });
       await runBatch(req, batch, model, prepared, selfie, settings);
     }
 
     // Spec step 6: the best passing candidates, at most four.
-    await update(req.id, { status: "finishing" });
+    await update(req, { status: "finishing" });
     const chosen = await db
       .select()
       .from(candidates)
@@ -535,6 +596,7 @@ async function runClaimed(req: RequestRow): Promise<void> {
     const already = await db.select({ candidateId: results.candidateId }).from(results).where(eq(results.requestId, req.id));
     let delivered = already.length;
     for (const c of chosen) {
+      if (lease.lost) throw new LeaseLostError(req.id);
       if (already.some((a) => a.candidateId === c.id) || !c.imageKey) continue;
       const base = await storage.get(c.imageKey);
       const { image, harmonized } = await harmonizeChosen(req, base, model, prepared, selfie, settings, c.id);
@@ -554,7 +616,7 @@ async function runClaimed(req: RequestRow): Promise<void> {
       });
       if (!r) continue;
       delivered++;
-      if (delivered === 1) await update(req.id, { firstResultAt: new Date() });
+      if (delivered === 1) await update(req, { firstResultAt: new Date() });
     }
 
     await flagSafetyFailures(req);
@@ -568,12 +630,13 @@ async function runClaimed(req: RequestRow): Promise<void> {
         req,
         "failed",
         "None of the versions passed our quality and safety checks, so your credit was refunded. Try a different photo or scene.",
+        undefined,
+        { costUsd: total },
       );
-      await update(req.id, { costUsd: total });
       return;
     }
     const complete = delivered >= settings.resultsPerRequest;
-    await update(req.id, {
+    await update(req, {
       status: complete ? "complete" : "partial",
       note: complete ? null : `Only ${delivered} of ${settings.resultsPerRequest} versions passed our quality and safety checks.`,
       completedAt: new Date(),
@@ -582,6 +645,10 @@ async function runClaimed(req: RequestRow): Promise<void> {
     });
     await recordEvent(req.userId, "request_completed", { requestId: req.id, delivered, batches: batch, costUsd: Number(total) });
   } catch (err) {
+    if (err instanceof LeaseLostError) {
+      console.warn(`[pipeline] ${err.message}; stopping this run`);
+      return;
+    }
     console.error(`[pipeline] request ${requestId} failed`, err);
     const message = err instanceof UserError ? err.message : "Something went wrong making your photos. Your credit was refunded.";
     await finish(req, "failed", message, (err as Error).stack ?? String(err));
