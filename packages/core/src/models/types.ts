@@ -46,7 +46,7 @@ export interface GenerateResult {
   providerRequestId?: string;
 }
 
-export type DriverName = "mock" | "fal" | "openrouter" | "gemini" | "openai";
+export type DriverName = "mock" | "fal" | "openrouter" | "gemini" | "openai" | "byteplus" | "xai";
 
 export interface ModelSpec {
   key: string;
@@ -63,8 +63,19 @@ export interface ModelSpec {
   pricing: { perImage: Partial<Record<Resolution, number>>; perInputImage?: number };
   /** Extra JSON merged into the provider request body (provider-specific knobs). */
   extraBody?: Record<string, unknown>;
-  /** False until the id and request shape are confirmed against the provider's docs with a live call. */
-  verified: boolean;
+  /**
+   * How size is requested, where providers differ:
+   * resolution_aspect = { resolution: "2K", aspect_ratio: "4:5" }; image_size_wh = { image_size: { width, height } };
+   * none = the model follows the input image.
+   */
+  sizeStyle?: "resolution_aspect" | "image_size_wh" | "none";
+  /** OpenRouter only: the dedicated images endpoint or chat completions with image output. */
+  apiStyle?: "images" | "chat";
+  /**
+   * docs-checked: id and request fields match the provider's docs (Nov 29, 2026) but no live call has been made.
+   * live-tested: exercised end to end with a real key. unverified: neither.
+   */
+  status: "unverified" | "docs-checked" | "live-tested";
   notes?: string;
 }
 

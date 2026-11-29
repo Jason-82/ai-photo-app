@@ -1,0 +1,70 @@
+import "server-only";
+import { getDb } from "@app/core/db/client";
+import { authAccounts, authSessions, authVerifications, users } from "@app/core/db/schema";
+import { getEmail, templates } from "@app/core/email";
+import { env } from "@app/core/env";
+import { rateLimit } from "@app/core/rate-limit";
+import { isAdminEmail } from "@app/core/users";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { nextCookies } from "better-auth/next-js";
+import { magicLink } from "better-auth/plugins";
+import { eq } from "drizzle-orm";
+
+const e = env();
+
+const socialProviders: Record<string, unknown> = {};
+if (e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET) {
+  socialProviders.google = { clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET };
+}
+if (e.APPLE_CLIENT_ID && e.APPLE_CLIENT_SECRET) {
+  socialProviders.apple = { clientId: e.APPLE_CLIENT_ID, clientSecret: e.APPLE_CLIENT_SECRET, appBundleIdentifier: e.APPLE_APP_BUNDLE_IDENTIFIER };
+}
+
+export const enabledProviders = { google: Boolean(socialProviders.google), apple: Boolean(socialProviders.apple) };
+
+/**
+ * Sign-in: email magic link, Google and Apple (spec: Signup step 1). Age,
+ * consent and the selfie check follow in /onboarding before the account is
+ * active.
+ */
+export const auth = betterAuth({
+  appName: e.APP_NAME,
+  baseURL: e.APP_URL,
+  secret: e.BETTER_AUTH_SECRET,
+  database: drizzleAdapter(getDb(), {
+    provider: "pg",
+    schema: { user: users, session: authSessions, account: authAccounts, verification: authVerifications },
+  }),
+  advanced: { database: { generateId: "uuid" }, useSecureCookies: e.APP_URL.startsWith("https://") },
+  emailAndPassword: { enabled: false },
+  socialProviders,
+  trustedOrigins: [e.APP_URL, ...(socialProviders.apple ? ["https://appleid.apple.com"] : [])],
+  session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
+  plugins: [
+    magicLink({
+      expiresIn: 15 * 60,
+      sendMagicLink: async ({ email, url }) => {
+        if (!(await rateLimit(`magic:${email.toLowerCase()}`, 5, 3600))) throw new Error("Too many sign-in emails. Try again later.");
+        await getEmail().send({ to: email, ...templates.magicLink(url) });
+      },
+    }),
+    nextCookies(),
+  ],
+  databaseHooks: {
+    user: {
+      create: {
+        after: async (user) => {
+          if (isAdminEmail(user.email)) await getDb().update(users).set({ role: "admin" }).where(eq(users.id, user.id));
+        },
+      },
+    },
+    account: {
+      create: {
+        after: async (account) => {
+          await getDb().update(users).set({ authProvider: account.providerId }).where(eq(users.id, account.userId));
+        },
+      },
+    },
+  },
+});

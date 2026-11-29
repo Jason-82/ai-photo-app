@@ -5,6 +5,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./admin": "./src/admin/index.ts",
+    "./checks": "./src/checks/index.ts",
+    "./cutout": "./src/cutout/index.ts",
+    "./email": "./src/email/index.ts",
+    "./llm": "./src/llm/index.ts",
+    "./payments": "./src/payments/index.ts",
+    "./queue": "./src/queue/index.ts",
+    "./storage": "./src/storage/index.ts",
+    "./takedown": "./src/takedown/index.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {

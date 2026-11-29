@@ -36,7 +36,7 @@ export class GeminiDriver implements ImageModelDriver {
       },
       ...spec.extraBody,
     };
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${spec.providerModel}:generateContent`;
+    const url = `https://generativelanguage.googleapis.com/v1/models/${spec.providerModel}:generateContent`;
     const res = await postJson<GeminiResponse>("gemini", url, body, { "x-goog-api-key": key }, req.signal);
     if (res.promptFeedback?.blockReason) throw new ProviderBlockedError("gemini", `Prompt blocked: ${res.promptFeedback.blockReason}`);
     const cand = res.candidates?.[0];

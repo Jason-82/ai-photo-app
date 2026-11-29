@@ -62,7 +62,7 @@ class FalCutout implements CutoutService {
     const submit = await postJson<{ status_url: string; response_url: string }>(
       "fal",
       `https://queue.fal.run/${env().CUTOUT_FAL_ENDPOINT}`,
-      { image_url: toDataUri(image, "image/jpeg"), output_format: "png", refine_foreground: true },
+      { image_url: toDataUri(image, "image/jpeg"), model: "Portrait", output_format: "png", refine_foreground: true },
       headers,
     );
     for (let i = 0; i < 120; i++) {

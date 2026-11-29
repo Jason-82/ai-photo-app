@@ -95,6 +95,8 @@ const schema = z.object({
   OPENROUTER_API_KEY: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
+  BYTEPLUS_API_KEY: z.string().optional(),
+  XAI_API_KEY: z.string().optional(),
   MODEL_CALL_TIMEOUT_MS: num(90_000),
   MODEL_CONCURRENCY: num(8),
 

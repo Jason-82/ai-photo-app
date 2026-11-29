@@ -2,12 +2,14 @@ import { env } from "../env";
 import type { ModelCallOperation } from "../db/schema";
 import { BlockedError, type CallContext, tracked } from "../telemetry";
 import { fallbackModel } from "./catalog";
+import { BytePlusDriver } from "./drivers/byteplus";
 import { FalDriver } from "./drivers/fal";
 import { GeminiDriver } from "./drivers/gemini";
 import { ProviderHttpError, sleep } from "./drivers/http";
 import { MockDriver } from "./drivers/mock";
 import { OpenAIDriver } from "./drivers/openai";
 import { OpenRouterDriver } from "./drivers/openrouter";
+import { XaiDriver } from "./drivers/xai";
 import { type DriverName, type GenerateRequest, type GenerateResult, type ImageModelDriver, type ModelSpec, ProviderBlockedError } from "./types";
 
 const drivers: Record<DriverName, ImageModelDriver> = {
@@ -16,6 +18,8 @@ const drivers: Record<DriverName, ImageModelDriver> = {
   openrouter: new OpenRouterDriver(),
   gemini: new GeminiDriver(),
   openai: new OpenAIDriver(),
+  byteplus: new BytePlusDriver(),
+  xai: new XaiDriver(),
 };
 
 export function setDriverForTests(name: DriverName, driver: ImageModelDriver): void {
