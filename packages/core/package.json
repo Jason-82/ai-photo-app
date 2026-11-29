@@ -14,6 +14,7 @@
     "./queue": "./src/queue/index.ts",
     "./storage": "./src/storage/index.ts",
     "./takedown": "./src/takedown/index.ts",
+    "./bakeoff": "./src/bakeoff/index.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {

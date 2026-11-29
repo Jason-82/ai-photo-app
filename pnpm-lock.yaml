@@ -150,6 +150,25 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
+  tools/bakeoff:
+    dependencies:
+      '@app/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@22.20.7)
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
 packages:
 
   '@alloc/quick-lru@5.3.0':
