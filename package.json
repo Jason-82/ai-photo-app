@@ -1,0 +1,32 @@
+{
+  "name": "ai-photo-app",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @app/web --filter @app/worker dev",
+    "dev:web": "pnpm --filter @app/web dev",
+    "dev:worker": "pnpm --filter @app/worker dev",
+    "build": "pnpm --filter @app/web build",
+    "start:web": "pnpm --filter @app/web start",
+    "start:worker": "pnpm --filter @app/worker start",
+    "db:generate": "pnpm --filter @app/core db:generate",
+    "db:migrate": "pnpm --filter @app/core db:migrate",
+    "db:seed": "pnpm --filter @app/core db:seed",
+    "db:reset": "pnpm --filter @app/core db:reset",
+    "setup": "pnpm db:migrate && pnpm db:seed",
+    "bakeoff": "pnpm --filter @app/bakeoff cli",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @app/core test",
+    "test:e2e": "pnpm --filter @app/web test:e2e",
+    "lint": "biome check .",
+    "format": "biome format --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/*
+
+onlyBuiltDependencies:
+  - "@biomejs/biome"
+  - "@contentauth/c2pa-node"
+  - esbuild
+  - sharp

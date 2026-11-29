@@ -1,0 +1,30 @@
+node_modules/
+.pnpm-store/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local data: dev storage, bake-off outputs, test artifacts
+.data/
+tools/bakeoff/runs/
+test-results/
+playwright-report/
+blob-report/
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+*.key
+!packages/core/certs/dev/*.key
+
+# Python cutout service
+services/cutout/.venv/
+__pycache__/
+*.pyc
+
+.DS_Store
+Thumbs.db
