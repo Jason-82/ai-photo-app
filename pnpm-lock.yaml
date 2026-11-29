@@ -110,8 +110,8 @@ importers:
         specifier: 3.1179.0
         version: 3.1179.0
       '@contentauth/c2pa-node':
-        specifier: 0.12.2
-        version: 0.12.2
+        specifier: 0.9.8
+        version: 0.9.8
       '@peculiar/x509':
         specifier: ^3.1.0
         version: 3.1.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(asn1js@4.1.0)
@@ -546,15 +546,15 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@contentauth/c2pa-node@0.12.2':
-    resolution: {integrity: sha512-7AIGETTEUoVcFo4UrmlFLtcvAuADcxpLjvOSkRCQeaV8/PFkLoRvcRXEaJ87nSJGZxAoHGMzFbFHaMDZKuL0GQ==}
+  '@contentauth/c2pa-node@0.9.8':
+    resolution: {integrity: sha512-S909fQu1L32Ye57CFkA/QY8TNwXbyTSJgzThpqhq1gNW9sdeAp1/lY5IKolN4ZBrqOvPnbdmc37aWVaaIc31kQ==}
     engines: {node: '>=22'}
 
-  '@contentauth/c2pa-types@0.8.0':
-    resolution: {integrity: sha512-JGqhFynV2fcz1HnbkhDciZ+4N2Ul4w5cnPMOJ5OXlrQ5frGrQTXhrIZCop9FbjaA2OB5k9Q6vVLxVrEiYMhcsw==}
+  '@contentauth/c2pa-types@0.7.5':
+    resolution: {integrity: sha512-5sK1GvBjC2YPpnbWrpC3RCSrbImgYWjlk9IIv7G7TYmrxt2o21X5jw/z7BrNZUuQDhS+G9LJ+9fTPN/mQQ2/rA==}
 
-  '@contentauth/c2pa-utilities@0.5.2':
-    resolution: {integrity: sha512-ioNqRyL2IbSfNOYUz9Rh9uBUWQLcBKK9ItENlVSmQMg1YGDSh4CK06gZlaqNfpvtusebUdt2AQQiP5/RYWjEiw==}
+  '@contentauth/c2pa-utilities@0.3.1':
+    resolution: {integrity: sha512-vNYXiKdHGLXTjKTGuXisG1DE9s3oXQ2Qwm/teGQ5zMuRMEEqQPUrQ0rYvB0+Po7eAoAxms/ZgX3oXmgp9jiBVg==}
 
   '@drizzle-team/brocli@0.10.2':
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
@@ -4405,10 +4405,10 @@ snapshots:
   '@biomejs/cli-win32-x64@2.6.9':
     optional: true
 
-  '@contentauth/c2pa-node@0.12.2':
+  '@contentauth/c2pa-node@0.9.8':
     dependencies:
-      '@contentauth/c2pa-types': 0.8.0
-      '@contentauth/c2pa-utilities': 0.5.2
+      '@contentauth/c2pa-types': 0.7.5
+      '@contentauth/c2pa-utilities': 0.3.1
       cargo-cp-artifact: 0.1.9
       cli-progress: 3.12.0
       debug: 4.4.3
@@ -4421,11 +4421,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@contentauth/c2pa-types@0.8.0': {}
+  '@contentauth/c2pa-types@0.7.5': {}
 
-  '@contentauth/c2pa-utilities@0.5.2':
+  '@contentauth/c2pa-utilities@0.3.1':
     dependencies:
-      '@contentauth/c2pa-types': 0.8.0
+      '@contentauth/c2pa-types': 0.7.5
       ts-deepmerge: 8.0.0
 
   '@drizzle-team/brocli@0.10.2': {}

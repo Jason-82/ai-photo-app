@@ -161,7 +161,7 @@ If the build fails, its log ends with the list of missing settings. Add them and
   - For a demo, choose **All Deployments** with Vercel Authentication, so only your team can use it. Free mock credits shouldn't be public.
   - Remove that before launch.
 - **Custom domain:** add it under **Settings, Domains**, then make these changes and redeploy:
-  - Set `APP_URL` (Production only) to `https://yourdomain.com`.
+  - Set `APP_URL` (Production only) to the address that stays in the browser's address bar. Vercel suggests redirecting `yourdomain.com` to `www.yourdomain.com`; in that case use `https://www.yourdomain.com`. Sign-in accepts both forms either way.
   - Update the Google and Apple sign-in redirect URIs, the Stripe webhook, and the Resend sender domain.
 - **Fluid compute** is on by default for new projects; leave it on.
 - **System environment variables** are exposed by default; leave them on. The app reads `VERCEL_ENV` and the deployment URLs from them.
@@ -213,7 +213,7 @@ Both belong in counsel's review in [launch-checklist.md](launch-checklist.md).
 |---|---|
 | Build stops with "This deployment isn't configured yet" | Add the settings it lists, then redeploy. |
 | `/api/health`: database unreachable | Check `DATABASE_URL`: the transaction pooler string (port 6543) with your password filled in. If the password has symbols, URL-encode them (`@` becomes `%40`). |
-| `/api/health`: image libraries failed | Check the function logs. Usually a dependency install problem; redeploy without the build cache. |
+| `/api/health`: image libraries failed | Check the function logs. A `GLIBCXX_3.4.30 not found` error means `@contentauth/c2pa-node` was upgraded past 0.9.8: newer releases' Linux binaries need a C++ runtime that Vercel doesn't have. Pin it back to 0.9.8 (the build checks this too). Otherwise it's usually an install problem: redeploy without the build cache. |
 | No sign-in email | Check Resend's logs. With `onboarding@resend.dev`, mail only goes to your own Resend address. |
 | Photos stuck on "making your photos" | The recovery cron restarts them within about two minutes. Check **Logs**, filtered to `/api/cron/recover`, and that `CRON_SECRET` is set. |
 | A migration step fails during build | Another deployment may have been migrating at the same time; redeploy. Otherwise the log shows the SQL error. |

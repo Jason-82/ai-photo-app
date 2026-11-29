@@ -42,7 +42,8 @@ Before the beta (Gate A passed) and before the public launch. Items marked **cou
 
 ## Content Credentials
 
-- [ ] Get a signing certificate from a CA on the C2PA trust list. Set `C2PA_CERT_FILE` and `C2PA_KEY_FILE`, and a timestamp authority in `C2PA_TSA_URL`.
+- [ ] Get a signing certificate from a CA on the C2PA trust list. Set `C2PA_CERT_PEM` and `C2PA_KEY_PEM` (on Vercel; `C2PA_CERT_FILE` and `C2PA_KEY_FILE` work on other hosts), and a timestamp authority in `C2PA_TSA_URL`.
+- [ ] Keep `@contentauth/c2pa-node` at 0.9.8 unless a newer release's Linux binary needs `GLIBCXX_3.4.29` or lower. 0.9.9 and later need GCC 12's C++ runtime, which Vercel's Amazon Linux 2023 doesn't have. The deploy step and `test/vercel.test.ts` check this.
 - [ ] Check a downloaded file with the open-source c2patool. The signer should show as trusted.
 - [ ] Optional: `WATERMARK=trustmark`. Allow egress to Adobe's model host, then confirm encode and decode on real results.
 

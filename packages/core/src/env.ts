@@ -296,7 +296,10 @@ export function productionProblems(e: Env): string[] {
   if (e.EMAIL_DRIVER === "dev" && vercel) problems.push("EMAIL_DRIVER=resend (with RESEND_API_KEY and EMAIL_FROM) is required on Vercel");
   if (e.JOB_RUNNER === "inline" && (!e.CRON_SECRET || e.CRON_SECRET.length < 16))
     problems.push("CRON_SECRET (16+ random characters) is required with JOB_RUNNER=inline, so scheduled jobs can run");
-  if (!((e.C2PA_CERT_FILE && e.C2PA_KEY_FILE) || (e.C2PA_CERT_PEM && e.C2PA_KEY_PEM) || e.C2PA_DEV_CERTS))
+  // Files outside the function bundle can't be read on Vercel.
+  if (vercel && e.C2PA_CERT_FILE && !(e.C2PA_CERT_PEM && e.C2PA_KEY_PEM))
+    problems.push("On Vercel, put the C2PA certificate and key in C2PA_CERT_PEM and C2PA_KEY_PEM; C2PA_CERT_FILE can't be read there");
+  else if (!((e.C2PA_CERT_FILE && e.C2PA_KEY_FILE) || (e.C2PA_CERT_PEM && e.C2PA_KEY_PEM) || e.C2PA_DEV_CERTS))
     problems.push("Content Credentials need a signing certificate: C2PA_CERT_PEM and C2PA_KEY_PEM (or C2PA_DEV_CERTS=true for a demo)");
   if (e.LLM_DRIVER === "claude" && !process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN)
     problems.push("ANTHROPIC_API_KEY is required for LLM_DRIVER=claude");

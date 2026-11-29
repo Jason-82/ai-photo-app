@@ -33,7 +33,7 @@
     "@aws-sdk/client-rekognition": "3.1179.0",
     "@aws-sdk/client-s3": "3.1179.0",
     "@aws-sdk/s3-request-presigner": "3.1179.0",
-    "@contentauth/c2pa-node": "0.12.2",
+    "@contentauth/c2pa-node": "0.9.8",
     "@peculiar/x509": "^3.1.0",
     "@supabase/supabase-js": "2.119.0",
     "@vercel/functions": "3.11.3",

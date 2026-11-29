@@ -32,6 +32,25 @@ if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) {
   );
 }
 
+// The native libraries must load here: Vercel's build image runs the same Amazon Linux 2023 as its functions.
+{
+  const { c2paBinaryGlibcxx, checkNativeLibraries } = await import("../health");
+  const needed = await c2paBinaryGlibcxx();
+  if (process.env.VERCEL && needed !== undefined && needed > 29) {
+    console.error(
+      `\n@contentauth/c2pa-node's Linux binary needs GLIBCXX_3.4.${needed}, but Vercel's runtime (Amazon Linux 2023) stops at 3.4.29, so every result would fail to get its Content Credentials. Keep @contentauth/c2pa-node at 0.9.8 in packages/core/package.json.\n`,
+    );
+    process.exit(1);
+  }
+  try {
+    await checkNativeLibraries();
+  } catch (err) {
+    console.error(`\nThe image libraries (sharp, c2pa-node) don't load on this machine: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
+  console.log("[deploy] image libraries load");
+}
+
 if (migrate) {
   const { runMigrations } = await import("../db/migrate");
   const { seedAll } = await import("../db/seed");

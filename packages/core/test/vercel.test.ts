@@ -5,6 +5,7 @@ import { closeDb, getDb, poolConfig } from "../src/db/client";
 import { migrationUrl, runMigrations } from "../src/db/migrate";
 import { modelCalls, requests, results, users } from "../src/db/schema";
 import { type Env, env, productionProblems, readEnv } from "../src/env";
+import { c2paBinaryGlibcxx, checkNativeLibraries } from "../src/health";
 import { dispatch, findStuckJobs, setBackgroundRunner } from "../src/jobs";
 import { pemFromEnv } from "../src/pem";
 import { createRequest } from "../src/pipeline/requests";
@@ -297,6 +298,18 @@ describe("processors named in the consent text", () => {
   });
 });
 
+describe("native libraries on Vercel", () => {
+  it("uses a c2pa-node binary that loads on Amazon Linux 2023 (GLIBCXX_3.4.29 at most)", async () => {
+    // 0.9.9 and later need GLIBCXX_3.4.30 (GCC 12+); Vercel's runtime has GCC 11's libstdc++.
+    const needed = await c2paBinaryGlibcxx();
+    if (needed !== undefined) expect(needed).toBeLessThanOrEqual(29);
+  });
+
+  it("loads and runs sharp and c2pa-node", async () => {
+    await checkNativeLibraries();
+  });
+});
+
 describe("PEM values from environment variables", () => {
   const pem = "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----";
   it("accepts PEM text, escaped newlines and base64", () => {
@@ -333,6 +346,11 @@ describe("production readiness on Vercel", () => {
     expect(problems).toMatch(/DATABASE_URL must point at your hosted database/);
     expect(problems).toMatch(/FACE_DRIVER=mock is not allowed/);
     expect(problems).not.toMatch(/STORAGE_SECRET/); // the fix there is a different storage driver
+  });
+
+  it("asks for the certificate as text on Vercel, where files can't be read", () => {
+    const e = asVercel({ C2PA_CERT_FILE: "certs/chain.pem", C2PA_KEY_FILE: "certs/key.pem" });
+    expect(productionProblems(e).join("\n")).toMatch(/put the C2PA certificate and key in C2PA_CERT_PEM/);
   });
 
   it("wants a real sender address for Resend", () => {

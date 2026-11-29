@@ -33,6 +33,15 @@ const vercelOrigins = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, pr
   .filter((h): h is string => Boolean(h))
   .map((h) => `https://${h}`);
 
+/** example.com and www.example.com, whichever one APP_URL names (custom domains often redirect one to the other). */
+function wwwSibling(appUrl: string): string[] {
+  const u = new URL(appUrl);
+  if (u.hostname === "localhost" || /^[\d.]+$/.test(u.hostname) || u.hostname.endsWith(".vercel.app") || !u.hostname.includes("."))
+    return [];
+  const host = u.hostname.startsWith("www.") ? u.hostname.slice(4) : `www.${u.hostname}`;
+  return [`${u.protocol}//${host}${u.port ? `:${u.port}` : ""}`];
+}
+
 /**
  * Sign-in: email magic link, Google and Apple (spec: Signup step 1). Age,
  * consent and the selfie check follow in /onboarding before the account is
@@ -49,7 +58,7 @@ export const auth = betterAuth({
   advanced: { database: { generateId: "uuid" }, useSecureCookies: e.APP_URL.startsWith("https://") },
   emailAndPassword: { enabled: false },
   socialProviders,
-  trustedOrigins: [e.APP_URL, ...vercelOrigins, ...(socialProviders.apple ? ["https://appleid.apple.com"] : [])],
+  trustedOrigins: [e.APP_URL, ...wwwSibling(e.APP_URL), ...vercelOrigins, ...(socialProviders.apple ? ["https://appleid.apple.com"] : [])],
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
   plugins: [
     magicLink({
