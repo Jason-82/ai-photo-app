@@ -123,5 +123,11 @@ export function checkText(raw: string | null | undefined, extra: ExtraRule[] = [
 const GENERIC_LOOK = /\b(beautiful|perfect|flawless|gorgeous|stunning|hyper-?realistic|8k|masterpiece)\b/gi;
 
 export function stripGenericLookWords(text: string): string {
-  return text.replace(GENERIC_LOOK, "").replace(/\s{2,}/g, " ").replace(/\s+([,.])/g, "$1").trim();
+  return text
+    .replace(new RegExp(`${GENERIC_LOOK.source}\\s*,?\\s*`, "gi"), "")
+    .replace(/,\s*,/g, ",")
+    .replace(/(^|\s),\s*/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+([,.])/g, "$1")
+    .trim();
 }

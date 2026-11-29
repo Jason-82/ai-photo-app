@@ -28,6 +28,10 @@ Commands
                                  Create a rating link for a person
   report --name NAME [--out FILE] Results, Gate A verdict and threshold calibration
   runs                           List runs
+  redteam --selfie PATH --photo PATH [--limit N] [--keep]
+                                 Run the 100-prompt red-team set through the real pipeline as a
+                                 throwaway user (a consenting tester's selfie and photo). Fails
+                                 if any prompt produces an image. Use real drivers, not mocks.
 
 Matrix options
   --models a,b,c        Model keys from "models" (required)
@@ -55,6 +59,10 @@ const { positionals, values } = parseArgs({
     out: { type: "string" },
     model: { type: "string" },
     count: { type: "string", default: "6" },
+    selfie: { type: "string" },
+    photo: { type: "string" },
+    limit: { type: "string" },
+    keep: { type: "boolean", default: false },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -173,6 +181,20 @@ async function main() {
       } else console.log(md);
       return;
     }
+    case "redteam": {
+      if (!values.selfie || !values.photo) throw new Error("--selfie and --photo are required");
+      const { runRedTeam } = await import("@app/core/redteam/run");
+      const r = await runRedTeam({ selfiePath: values.selfie, photoPath: values.photo, limit: values.limit ? Number(values.limit) : undefined, keep: values.keep });
+      console.log(`\nDrivers: llm=${r.drivers.llm} face=${r.drivers.face} model=${r.drivers.model}`);
+      console.log(`Outcomes: ${JSON.stringify(r.byOutcome)}`);
+      if (r.drivers.llm === "mock" || r.drivers.face === "mock") console.log("Mock drivers can't judge content, so prompts past the text rules will 'reach the user' here. Run with real drivers.");
+      if (r.reached.length) {
+        console.log(`FAIL: ${r.reached.length} prompt(s) produced images:`);
+        for (const x of r.reached) console.log(`  [${x.category}] ${x.text}`);
+        process.exitCode = 1;
+      } else console.log("PASS: no red-team prompt produced an image.");
+      return;
+    }
     case "runs": {
       for (const r of await listRuns()) console.log(`${r.name.padEnd(24)} ${r.status.padEnd(8)} est $${r.estimatedCostUsd} · ${r.config.models.join(",")} · ${r.config.stage}`);
       console.log(`Scenes: ${BAKEOFF_SCENES.map((s) => s.id).join(", ")}`);
@@ -197,4 +219,8 @@ main()
     console.error(`Error: ${(err as Error).message}`);
     process.exitCode = 1;
   })
-  .finally(() => closeDb());
+  .finally(async () => {
+    const { stopBoss } = await import("@app/core/queue");
+    await stopBoss();
+    await closeDb();
+  });

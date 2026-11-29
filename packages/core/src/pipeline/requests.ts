@@ -78,7 +78,7 @@ async function loadUsableUploads(userId: string, ids: string[]) {
 }
 
 /** POST /api/requests: one row per Generate tap. Charges a credit atomically with the insert. */
-export async function createRequest(userId: string, raw: unknown) {
+export async function createRequest(userId: string, raw: unknown, opts: { enqueue?: boolean } = {}) {
   const input = CreateRequestSchema.parse(raw);
   const user = await getUser(userId);
   assertActive(user);
@@ -117,7 +117,7 @@ export async function createRequest(userId: string, raw: unknown) {
     await spendCredits(tx, userId, cost, "request", row!.id);
     return row!;
   });
-  await enqueue(QUEUES.requestRun, { requestId: request.id }, { singletonKey: request.id });
+  if (opts.enqueue !== false) await enqueue(QUEUES.requestRun, { requestId: request.id }, { singletonKey: request.id });
   await recordEvent(userId, "request_created", { requestId: request.id, mode: input.mode, preset: input.presetId, companions: input.companions.count, freeText: Boolean(input.userText) });
   return request;
 }
