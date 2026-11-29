@@ -353,6 +353,15 @@ describe("production readiness on Vercel", () => {
     expect(productionProblems(e).join("\n")).toMatch(/put the C2PA certificate and key in C2PA_CERT_PEM/);
   });
 
+  it("explains Supabase connection strings that can't work from Vercel", () => {
+    const text = (url: string) => productionProblems(asVercel({ DATABASE_URL: url })).join("\n");
+    expect(text("postgres://postgres.abc:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres")).toMatch(/placeholder/);
+    expect(text("postgres://postgres:pw@db.abcdefghijklmnop.supabase.co:6543/postgres")).toMatch(/shared pooler/);
+    expect(text("postgres://postgres:pw@db.abcdefghijklmnop.supabase.co:5432/postgres")).toMatch(/shared pooler/);
+    expect(text("postgres://postgres:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres")).toMatch(/postgres\.<project-ref>/);
+    expect(text("postgres://postgres.abc:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres")).not.toMatch(/DATABASE_URL/);
+  });
+
   it("wants a real sender address for Resend", () => {
     const e = asVercel({ EMAIL_DRIVER: "resend", RESEND_API_KEY: "re_x" });
     expect(productionProblems(e).join("\n")).toMatch(/EMAIL_FROM must use a domain you verified in Resend/);

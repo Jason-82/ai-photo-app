@@ -48,7 +48,8 @@ Either way a function or worker can die mid-job, so:
 - **Recovery:** `recoverJobs()` restarts requests whose lease lapsed or that nobody claimed, cutouts still pending after 3 minutes, and deletions still pending after 10.
   - It runs every minute: from `/api/cron/recover` on Vercel, and from a pg-boss schedule on the worker.
   - A run resumes where the last one stopped, keeping candidates that already passed.
-- **Attempts:** after `MAX_REQUEST_ATTEMPTS` interrupted runs (default 3), the request fails and the credit is refunded.
+- **Attempts:** after `MAX_REQUEST_ATTEMPTS` interrupted runs (default 3), the request ends. It's partial (and charged) if some photos were delivered, otherwise failed with the credit refunded.
+- **Fencing:** every write a run makes checks it still holds the request, so a run that lost its lease stops instead of overwriting a newer one. Refunds lock the request row, and each candidate can become at most one result.
 
 The schedules (retention sweeps every 15 minutes, takedown alerts hourly) live in `scheduled.ts` and run from pg-boss on the worker, or from Vercel Cron (`apps/web/vercel.json`, authorized by `CRON_SECRET`).
 
@@ -82,7 +83,7 @@ The schema is in `packages/core/src/db/schema.ts`; migrations are in `packages/c
 - All images are private: signed links expire after 10 minutes by default (5 minutes for downloads, 2 minutes for admin views).
 - Every staff view of a user image is written to `audit_log`.
 - Rate limits cover uploads, liveness attempts, sign-in emails and the public takedown form (optionally Cloudflare Turnstile).
-- In production the app refuses to start with mock drivers or default secrets.
+- In production the app refuses to start with mock drivers or default secrets. The exception is `ALLOW_MOCK_DRIVERS_IN_PRODUCTION=true`, for demos, which allows an all-mock setup only and is refused once a real image model is set.
 - On Supabase, every table has row level security on and Supabase's API roles have no access (migration `0002_rls_lockdown`). The app connects to Postgres directly as the tables' owner and never uses Supabase's Data API.
 - Database connections use TLS for any non-local host (`DATABASE_SSL`), verified against `DATABASE_CA_CERT` when it's set.
 

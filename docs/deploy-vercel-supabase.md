@@ -20,7 +20,7 @@ What's different from running it locally:
 - **No worker process.** Locally, `apps/worker` runs the photo pipeline. On Vercel the web app runs each job itself, right after it answers the request (Next.js `after()`, for up to 300 seconds; the pipeline needs 30–150).
   - If a function dies mid-job (a timeout, a crash, a deploy), a cron route restarts the job within about two minutes.
   - The job picks up where it stopped and keeps the versions that already passed.
-  - After three interrupted runs, the user's credit is refunded.
+  - After three interrupted runs the request ends: as partial (and charged) if some photos were finished, otherwise failed with the credit refunded.
 - **Vercel Cron runs the schedules** (see `apps/web/vercel.json`):
   - the job recovery every minute
   - the retention sweeps every 15 minutes, which keep the 24-hour deletion promise
@@ -28,12 +28,23 @@ What's different from running it locally:
 - **Photos live in Supabase Storage,** in a private bucket. The deploy step creates the bucket.
 - **Each production deploy updates the database first** (migrations, plus the preset scenes and credit packs). If something required is missing, the build stops and lists exactly what to add.
 
+## 0. Pick the production branch
+
+Vercel deploys one branch as production: `main` if it exists, otherwise your repository's default branch. Right now this repository has one branch, `claude/trusting-bohr-wvb1fz`, so without this step it becomes production. Every push to it would then deploy straight to production and update the production database.
+
+The usual setup is a `main` branch that receives work through pull requests:
+
+1. On GitHub, open the repository, then **Branches**, then **New branch**. Name it `main`, with `claude/trusting-bohr-wvb1fz` as the source.
+2. In **Settings**, then **General**, change the **Default branch** to `main`.
+
+Do this before step 4. If you do it later, change Vercel's production branch under **Settings**, then **Environments**, then **Production**, then **Branch Tracking**. From then on, work reaches production by merging a pull request into `main`; every other branch gets a preview.
+
 ## 1. Create the Supabase project
 
 1. In the [Supabase dashboard](https://supabase.com/dashboard), choose **New project** in your paid organization.
 2. Fill in the project details:
    - **Name:** for example `elsewhere`.
-   - **Database password:** use **Generate a password** and save it in your password manager. You need it once, in step 3.
+   - **Database password:** use **Generate a password** and save it in your password manager. You need it once, in step 2.
    - **Region:** **East US (North Virginia)**. It can't be changed later, and the app's Vercel functions run in Washington, D.C. (`iad1`), next door.
 3. Wait a minute or two for the project to finish setting up.
 4. Recommended: in **Project Settings**, open **Database**, then **SSL Configuration**, and turn on **Enforce SSL on incoming connections**. The app always connects over TLS.
@@ -46,16 +57,16 @@ Use the **Connect** button at the top of the project dashboard, and **Project Se
 
 | Setting | Where to find it |
 |---|---|
-| `DATABASE_URL` | **Connect**, then **Transaction pooler**. Copy the URI, which uses port 6543 and a host like `aws-0-us-east-1.pooler.supabase.com`, and put your database password in place of `[YOUR-PASSWORD]`. |
+| `DATABASE_URL` | **Connect**, then **Transaction pooler**, the **shared pooler** string. Its host ends in `.pooler.supabase.com` (like `aws-0-us-east-1.pooler.supabase.com`), its port is 6543, and its user is `postgres.<ref>`. Put your database password in place of `[YOUR-PASSWORD]`. |
 | `SUPABASE_URL` | **Project Settings**, then **Data API** (or **API**): the project URL, `https://<ref>.supabase.co` |
 | `SUPABASE_SECRET_KEY` | **Project Settings**, then **API Keys**: a **secret** key, `sb_secret_...`. This key reads and writes everything, so it only ever goes into Vercel's settings, never into code or chat. |
 
-Use the transaction pooler string, not the direct connection. The direct connection is IPv6-only, and Vercel only connects over IPv4. Database updates run through the pooler's session mode (the same host on port 5432), which the app switches to by itself.
+Use the shared pooler string. Any host like `db.<ref>.supabase.co` is the direct connection or Pro's dedicated pooler, on either port 5432 or 6543. Both are IPv6-only, and Vercel only connects over IPv4. The build checks for this and for a leftover `[YOUR-PASSWORD]`. Database updates run through the pooler's session mode (the same host on port 5432), which the app switches to by itself.
 
 **About the integrations.**
 
 - **Supabase's Vercel integration** (your organization's **Integrations** page) can sync these values into Vercel. Supabase documents it for preview branches, which needs Supabase Branching (billed per branch-hour). For one production project, copying the three values is simpler.
-- If you do use it, the app reads the names it sets (`POSTGRES_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`), so there's nothing to rename.
+- If you do use it, the app reads the names it sets (`POSTGRES_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`). Leave `DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_SECRET_KEY` out of the step 4 block: the app's own names win over the integration's. The first build will then fail asking for them. Connect the integration, check that the three variables appear under **Environment Variables** for Production, and redeploy. If they don't appear, copy the values by hand.
 - Don't install Supabase from the Vercel Marketplace. That creates a separate Supabase organization billed through Vercel, not your existing subscription.
 
 ## 3. Set up sign-in email (Resend)
@@ -116,6 +127,14 @@ What a few of these do:
 
 ### Going live: real providers
 
+Choosing and checking the image model takes some command-line work that the deploy itself doesn't need:
+
+- **The work:** the model bake-off, `pnpm bakeoff smoke` for each model, and the live red-team run in [launch-checklist.md](launch-checklist.md#model-providers).
+- **Where it runs:** Node and pnpm somewhere, but not necessarily your PC.
+  - A Claude Code cloud session like the one that built this has both, plus a local database. It can run the smoke tests and the red-team run once its environment has the provider keys and network access to their APIs.
+  - The full bake-off with human raters also needs a deployed copy of the app, because raters use its `/bakeoff/rate` pages.
+- **First launch:** you can start with one model without the full bake-off. The smoke test and the red-team run still need to pass first.
+
 Delete `ALLOW_MOCK_DRIVERS_IN_PRODUCTION` and `C2PA_DEV_CERTS`, then add:
 
 | Service | Variables |
@@ -147,9 +166,11 @@ After changing variables, redeploy: **Deployments**, then the latest one's menu,
 2. Open the site and sign in with the email from `ADMIN_EMAILS`. The sign-in link arrives by email.
 3. Do the selfie check. In demo mode any clear photo of a face passes.
 4. Upload a photo and make a scene. The results should appear within a minute.
-5. Check **Settings**, then **Cron Jobs** in Vercel. It should list the three schedules. They only run on the production deployment.
+5. Open **Schedules** in the project sidebar, then the **Cron Jobs** tab. It should list the three schedules, which only run on the production deployment.
+   - After a few minutes, use **View Logs** on `/api/cron/recover` to check that it answers 200.
+   - Check again after changing Deployment Protection (step 6).
 
-If the build fails, its log ends with the list of missing settings. Add them and redeploy.
+If the build fails, the end of its log says why: a list of missing settings, a database update that couldn't connect (with what to check in `DATABASE_URL`), or the image libraries. Fix it and redeploy.
 
 ## 6. Vercel settings worth changing
 
@@ -176,7 +197,9 @@ Every push to a branch other than production gets a preview deployment behind a 
   - Create a second Supabase project for previews and set its three values for the **Preview** environment only.
   - Add `MIGRATE_ON_BUILD=true`, also for **Preview** only.
 - **Sign-in:** works through email links. Google and Apple sign-in only works on domains registered with them, so use those on production.
-- **Cron:** runs only on production. Stuck jobs on previews aren't recovered automatically.
+- **Cron:** runs only on production.
+  - With a shared database, production's recovery cron also restarts stuck preview requests, using production's code.
+  - With a separate preview database, they aren't recovered.
 
 ## Costs and limits to know
 
@@ -215,7 +238,8 @@ Both belong in counsel's review in [launch-checklist.md](launch-checklist.md).
 | `/api/health`: image libraries failed | Check the function logs. A `GLIBCXX_3.4.30 not found` error means `@contentauth/c2pa-node` was upgraded past 0.9.8: newer releases' Linux binaries need a C++ runtime that Vercel doesn't have. Pin it back to 0.9.8 (the build checks this too). Otherwise it's usually an install problem: redeploy without the build cache. |
 | No sign-in email | Check Resend's logs. With `onboarding@resend.dev`, mail only goes to your own Resend address. |
 | Photos stuck on "making your photos" | The recovery cron restarts them within about two minutes. Check **Logs**, filtered to `/api/cron/recover`, and that `CRON_SECRET` is set. |
-| A migration step fails during build | Another deployment may have been migrating at the same time; redeploy. Otherwise the log shows the SQL error. |
+| Build fails at "Couldn't update the database" (`ENOTFOUND`, `ENETUNREACH`, `password authentication failed`, `Tenant or user not found`) | Fix `DATABASE_URL`: the shared pooler string from step 2, with your password and the `postgres.<ref>` user. |
+| Build fails during migrations with an SQL error | Another deployment may have been migrating at the same moment; redeploy. Otherwise the log shows the SQL error. |
 
 ## Still running it locally
 

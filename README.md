@@ -111,7 +111,7 @@ Each line in `.env` switches one service from its mock to the real thing:
 | Storage | `STORAGE_DRIVER=supabase` with `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, or `STORAGE_DRIVER=s3` with `S3_BUCKET` (and `S3_ENDPOINT` for R2 or MinIO) |
 | Content Credentials | `C2PA_CERT_PEM` and `C2PA_KEY_PEM`, or `C2PA_CERT_FILE` and `C2PA_KEY_FILE` (a certificate from a CA on the C2PA trust list) |
 
-In production (`NODE_ENV=production`) the app refuses to start with any mock driver or default secret, and on Vercel the build stops with a list of anything missing. [docs/launch-checklist.md](docs/launch-checklist.md) lists everything else to do before launch: the AWS AI opt-out, legal review, backups and more.
+In production (`NODE_ENV=production`) the app refuses to start with any mock driver or default secret, and on Vercel the build stops with a list of anything missing. The exception is demo mode (`ALLOW_MOCK_DRIVERS_IN_PRODUCTION=true`), which allows only an all-mock setup. [docs/launch-checklist.md](docs/launch-checklist.md) lists everything else to do before launch: the AWS AI opt-out, legal review, backups and more.
 
 ## What has and hasn't been verified
 

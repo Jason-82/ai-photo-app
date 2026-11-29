@@ -55,11 +55,19 @@ if (migrate) {
   const { runMigrations } = await import("../db/migrate");
   const { seedAll } = await import("../db/seed");
   const { closeDb } = await import("../db/client");
-  await runMigrations();
-  console.log("[deploy] database migrations applied");
-  await seedAll();
-  console.log("[deploy] presets, credit packs and admin roles seeded");
-  await closeDb();
+  try {
+    await runMigrations();
+    console.log("[deploy] database migrations applied");
+    await seedAll();
+    console.log("[deploy] presets, credit packs and admin roles seeded");
+  } catch (err) {
+    console.error(
+      `\nCouldn't update the database: ${(err as Error).message}\n\nCheck DATABASE_URL in Vercel: on Supabase, Connect, Transaction pooler, the shared pooler string (host ending in .pooler.supabase.com, port 6543, user postgres.<ref>) with your password in place of [YOUR-PASSWORD]. If another deployment was migrating at the same moment, just redeploy.\n`,
+    );
+    process.exit(1);
+  } finally {
+    await closeDb();
+  }
 } else {
   console.log(`[deploy] skipping migrations for this ${vercelEnv ?? "local"} build (they run on production builds)`);
 }

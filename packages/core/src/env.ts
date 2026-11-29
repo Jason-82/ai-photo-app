@@ -284,6 +284,7 @@ export function productionProblems(e: Env): string[] {
     problems.push("STORAGE_SECRET must be set to a random value of at least 32 characters");
   if (/@localhost[:/]|@127\.0\.0\.1[:/]/.test(e.DATABASE_URL) && vercel)
     problems.push("DATABASE_URL must point at your hosted database (on Supabase: the transaction pooler connection string)");
+  problems.push(...databaseUrlProblems(e.DATABASE_URL, vercel));
   if (e.STORAGE_DRIVER === "s3" && !e.S3_BUCKET) problems.push("S3_BUCKET is required for STORAGE_DRIVER=s3");
   if (e.STORAGE_DRIVER === "s3" && !s3ProviderName(e.S3_ENDPOINT, e.STORAGE_PROVIDER_NAME))
     problems.push("STORAGE_PROVIDER_NAME is required for this S3_ENDPOINT: the company storing the files is named in the consent text");
@@ -335,6 +336,26 @@ export function productionProblems(e: Env): string[] {
     if (e.EMAIL_DRIVER === "dev" && !vercel) problems.push("EMAIL_DRIVER=dev is not allowed in production");
     if (e.C2PA_DEV_CERTS) problems.push("C2PA_DEV_CERTS=true is for demos; set C2PA_CERT_PEM and C2PA_KEY_PEM");
   }
+  return problems;
+}
+
+/** Common mistakes when copying a Supabase connection string, caught before anything tries to connect. */
+function databaseUrlProblems(url: string, vercel: boolean): string[] {
+  if (/\[YOUR-PASSWORD\]|\[PASSWORD\]/i.test(url)) return ["DATABASE_URL still contains the [YOUR-PASSWORD] placeholder: put your database password there"];
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return ["DATABASE_URL isn't a valid URL. If the password has special characters, URL-encode them (for example @ as %40)"];
+  }
+  const problems: string[] = [];
+  // db.<ref>.supabase.co is the direct connection (5432) or the dedicated pooler (6543): IPv6 unless you buy the IPv4 add-on.
+  if (vercel && /^db\.[a-z0-9]+\.supabase\.co$/.test(u.hostname))
+    problems.push(
+      "DATABASE_URL uses Supabase's direct connection or dedicated pooler (db.<ref>.supabase.co), which Vercel can't reach over IPv4. Use the shared pooler: Connect, Transaction pooler, a host ending in .pooler.supabase.com, port 6543",
+    );
+  if (u.hostname.endsWith(".pooler.supabase.com") && !decodeURIComponent(u.username).includes("."))
+    problems.push("DATABASE_URL's user for Supabase's pooler must be postgres.<project-ref>, not just postgres (copy the whole string from Connect)");
   return problems;
 }
 
