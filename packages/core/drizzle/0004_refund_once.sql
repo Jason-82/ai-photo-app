@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "credit_ledger_refund_once" ON "credit_ledger" USING btree ("request_id") WHERE "credit_ledger"."reason" = 'refund';

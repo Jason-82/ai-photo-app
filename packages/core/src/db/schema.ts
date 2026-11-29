@@ -436,7 +436,12 @@ export const creditLedger = pgTable(
     note: text("note"),
     createdAt: createdAt(),
   },
-  (t) => [index("credit_ledger_user_idx").on(t.userId, t.createdAt), uniqueIndex("credit_ledger_payment_unique").on(t.stripePaymentId)],
+  (t) => [
+    index("credit_ledger_user_idx").on(t.userId, t.createdAt),
+    uniqueIndex("credit_ledger_payment_unique").on(t.stripePaymentId),
+    // A request is refunded at most once, whatever the code path.
+    uniqueIndex("credit_ledger_refund_once").on(t.requestId).where(sql`${t.reason} = 'refund'`),
+  ],
 );
 
 export const creditPacks = pgTable("credit_packs", {

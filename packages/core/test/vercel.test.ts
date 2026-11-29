@@ -124,6 +124,15 @@ describe("job leases (serverless runs can die part way)", () => {
     expect(await balance(user.id)).toBe(before);
   });
 
+  it("never refunds a request twice, even outside finish()", async () => {
+    const { grantCredits } = await import("../src/credits/ledger");
+    const { user, req } = await newRequest();
+    await getDb().transaction((tx) => grantCredits(tx, user.id, 1, "refund", { requestId: req.id }));
+    const before = await balance(user.id);
+    await expect(getDb().transaction((tx) => grantCredits(tx, user.id, 1, "refund", { requestId: req.id }))).rejects.toThrow();
+    expect(await balance(user.id)).toBe(before); // the failed second refund rolled back its balance change too
+  });
+
   it("finds requests whose run died, and leaves live ones alone", async () => {
     const { req } = await newRequest();
     await getDb()

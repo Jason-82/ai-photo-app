@@ -381,7 +381,15 @@ async function produceCandidate(
   }
 }
 
-async function runBatch(req: RequestRow, batch: number, model: ModelSpec, p: Prepared, selfie: Buffer, settings: PipelineSettings) {
+async function runBatch(
+  req: RequestRow,
+  batch: number,
+  model: ModelSpec,
+  p: Prepared,
+  selfie: Buffer,
+  settings: PipelineSettings,
+  stop?: AbortSignal,
+) {
   const rows = await getDb()
     .insert(candidates)
     .values(
@@ -396,7 +404,8 @@ async function runBatch(req: RequestRow, batch: number, model: ModelSpec, p: Pre
     )
     .returning();
   // A batch deadline keeps the request near the 45-second target even when a provider stalls.
-  const deadline = AbortSignal.timeout(settings.batchDeadlineMs);
+  const timeout = AbortSignal.timeout(settings.batchDeadlineMs);
+  const deadline = stop ? AbortSignal.any([timeout, stop]) : timeout;
   await Promise.allSettled(rows.map((row) => produceCandidate(req, row, model, p, selfie, settings, deadline)));
 }
 
@@ -503,7 +512,8 @@ export async function runRequest(requestId: string): Promise<void> {
   // Each claim bumps `attempts`, so it identifies this run: renewing and releasing only touch our own lease,
   // never one a newer run took after ours lapsed.
   const ours = and(eq(requests.id, requestId), eq(requests.attempts, req.attempts));
-  const lease = { lost: false };
+  // Losing the lease also cancels this run's in-flight model calls, so a stale run stops spending at once.
+  const lease = { lost: false, stop: new AbortController() };
   const renew = setInterval(() => {
     getDb()
       .update(requests)
@@ -512,7 +522,10 @@ export async function runRequest(requestId: string): Promise<void> {
       .returning({ id: requests.id })
       .then((rows) => {
         // Taken over (or finished): the run stops at its next step instead of writing.
-        if (!rows.length) lease.lost = true;
+        if (!rows.length) {
+          lease.lost = true;
+          lease.stop.abort(new LeaseLostError(requestId));
+        }
       })
       .catch((err) => console.error(`[pipeline] lease renewal failed for ${requestId}`, err));
   }, LEASE_RENEW_MS);
@@ -538,7 +551,7 @@ export async function runRequest(requestId: string): Promise<void> {
   }
 }
 
-async function runClaimed(req: RequestRow, lease: { lost: boolean }): Promise<void> {
+async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortController }): Promise<void> {
   const requestId = req.id;
   const db = getDb();
   const settings = pipelineSettings();
@@ -582,7 +595,7 @@ async function runClaimed(req: RequestRow, lease: { lost: boolean }): Promise<vo
     while ((await passedCount()) < settings.resultsPerRequest && batch < settings.maxBatches) {
       batch++;
       await update(req, { batches: batch, status: batch === 1 ? "generating" : "checking", statusDetail: `batch ${batch}` });
-      await runBatch(req, batch, model, prepared, selfie, settings);
+      await runBatch(req, batch, model, prepared, selfie, settings, lease.stop.signal);
     }
 
     // Spec step 6: the best passing candidates, at most four.
