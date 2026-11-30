@@ -1,6 +1,13 @@
 import { getFaceService } from "../checks";
 import type { DetectedFace, FaceMatch } from "../checks/types";
-import { celebrityOnOtherFaces, evaluateJudgeSafety, evaluateLikeness, evaluateModeration, minorFaces } from "../content/policy";
+import {
+  bestOfComparisons,
+  celebrityOnOtherFaces,
+  evaluateJudgeSafety,
+  evaluateLikeness,
+  evaluateModeration,
+  minorFaces,
+} from "../content/policy";
 import type { CandidateSafety, CompanionSettings, JudgeVerdict, SceneTag } from "../db/schema";
 import { forAnalysis } from "../images/process";
 import { getLlm } from "../llm";
@@ -10,6 +17,8 @@ import { type PipelineSettings, REKOGNITION_PRICE } from "./settings";
 export type ScoreInput = {
   image: Buffer;
   selfie: Buffer;
+  /** The user's own photos, already checked against the selfie: likeness is the best match against any reference. */
+  references?: Buffer[];
   sceneDescription: string;
   tags: SceneTag[];
   companions: CompanionSettings;
@@ -110,8 +119,10 @@ export async function scoreCandidate(input: ScoreInput, ctx?: CallContext): Prom
   const t = <T>(operation: "compare_faces" | "detect_faces" | "moderation" | "celebrity", fn: () => Promise<T>) =>
     tracked(ctx, { provider: face.provider, model: operation.replace("_", "-"), operation }, fn, price);
 
-  const [cmp, faces, labels, celebrities, judge] = await Promise.all([
-    t("compare_faces", () => face.compareFaces(input.selfie, analysis)),
+  // Each reference is the source (its one face) and the picture the target (every face in it).
+  const sources = [input.selfie, ...(input.references ?? [])];
+  const [cmps, faces, labels, celebrities, judge] = await Promise.all([
+    Promise.all(sources.map((source) => t("compare_faces", () => face.compareFaces(source, analysis)))),
     t("detect_faces", () => face.detectFaces(analysis)),
     t("moderation", () => face.moderate(analysis)),
     t("celebrity", () => face.recognizeCelebrities(analysis)),
@@ -128,7 +139,7 @@ export async function scoreCandidate(input: ScoreInput, ctx?: CallContext): Prom
         ),
   ]);
   const result = decide({
-    cmpFaces: cmp.faces,
+    cmpFaces: bestOfComparisons(cmps),
     faces,
     labels,
     celebrities,

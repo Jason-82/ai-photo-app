@@ -36,6 +36,13 @@
       "when": 1795968520304,
       "tag": "0004_refund_once",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796023560878,
+      "tag": "0005_face_pass_mark",
+      "breakpoints": true
     }
   ]
 }

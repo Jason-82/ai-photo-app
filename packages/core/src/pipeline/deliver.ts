@@ -26,10 +26,16 @@ export type DeliverInput = {
   providerAsset?: { data: Buffer; mimeType: string };
 };
 
+/** Whether new pictures carry C2PA Content Credentials (CONTENT_CREDENTIALS, on unless the owner turns it off). */
+export function contentCredentialsOn(): boolean {
+  return env().CONTENT_CREDENTIALS === "on";
+}
+
 /**
  * Spec step 6: every delivered file, preview included, carries C2PA Content
- * Credentials. Returns null if the image matches the removed-images list, or
- * if another run of the request already delivered this candidate.
+ * Credentials (unless CONTENT_CREDENTIALS=off). Returns null if the image matches
+ * the removed-images list, or if another run of the request already delivered
+ * this candidate.
  */
 export async function deliverResult(input: DeliverInput) {
   const storage = getStorage();
@@ -38,22 +44,27 @@ export async function deliverResult(input: DeliverInput) {
   const hash = await phash(fullJpeg);
   if (await isBlockedImage(hash)) return null;
   const { data: watermarked } = await applyInvisibleWatermark(fullJpeg, resultId);
-  const full = await labelImage({
-    image: watermarked,
-    mimeType: "image/jpeg",
-    resultRef: resultId,
-    mode: input.mode,
-    modelLabel: input.modelLabel,
-    providerAsset: input.providerAsset,
-  });
+  const label = contentCredentialsOn();
+  const full = label
+    ? await labelImage({
+        image: watermarked,
+        mimeType: "image/jpeg",
+        resultRef: resultId,
+        mode: input.mode,
+        modelLabel: input.modelLabel,
+        providerAsset: input.providerAsset,
+      })
+    : { data: watermarked, manifestLabel: undefined };
   const previewJpeg = await sharp(watermarked).resize({ width: 1080, height: 1350, fit: "inside" }).jpeg({ quality: 84 }).toBuffer();
-  const preview = await labelImage({
-    image: previewJpeg,
-    mimeType: "image/jpeg",
-    resultRef: resultId,
-    mode: input.mode,
-    modelLabel: input.modelLabel,
-  });
+  const preview = label
+    ? await labelImage({
+        image: previewJpeg,
+        mimeType: "image/jpeg",
+        resultRef: resultId,
+        mode: input.mode,
+        modelLabel: input.modelLabel,
+      })
+    : { data: previewJpeg, manifestLabel: undefined };
   const meta = await sharp(fullJpeg).metadata();
   const fullKey = keys.resultFull(input.userId, resultId);
   const previewKey = keys.resultPreview(input.userId, resultId);
@@ -104,9 +115,9 @@ export async function deliverResult(input: DeliverInput) {
 }
 
 /**
- * GET /api/results/{id}/download: the full-resolution labeled file through an
- * expiring link. The visible "AI" mark is on by default (the user's setting);
- * a marked copy is made once, re-signed, and cached.
+ * GET /api/results/{id}/download: the full-resolution file through an expiring
+ * link. The visible "AI" mark is off unless the user turns it on; a marked copy
+ * is made once (re-signed when Content Credentials are on) and cached.
  */
 export async function downloadResult(userId: string, resultId: string, opts: { mark: boolean }) {
   const db = getDb();
@@ -119,26 +130,34 @@ export async function downloadResult(userId: string, resultId: string, opts: { m
   const storage = getStorage();
   let key = r.imageKey;
   if (opts.mark) {
-    if (!r.markedKey || !(await storage.exists(r.markedKey))) {
+    // A marked copy carries Content Credentials when the result itself does (and they're still on).
+    const label = Boolean(r.c2paManifestId) && contentCredentialsOn();
+    // A copy made by an older mark, or under the other setting, is made again.
+    const markedKey = keys.resultMarked(userId, r.id, label);
+    if (r.markedKey !== markedKey || !(await storage.exists(markedKey))) {
       const master = await storage.get(r.imageKey);
       const marked = await addVisibleMark(master, env().APP_NAME);
       const mode = (await db.query.requests.findFirst({
         where: (q, { eq: e }) => e(q.id, r.requestId),
         columns: { mode: true, model: true },
       })) ?? { mode: "reimagine" as const, model: "unknown" };
-      const labeled = await labelImage({
-        image: marked,
-        mimeType: "image/jpeg",
-        resultRef: r.id,
-        mode: mode.mode,
-        modelLabel: mode.model,
-        visibleMark: true,
-      });
-      const markedKey = keys.resultMarked(userId, r.id);
-      await storage.put(markedKey, labeled.data, "image/jpeg");
+      const data = label
+        ? (
+            await labelImage({
+              image: marked,
+              mimeType: "image/jpeg",
+              resultRef: r.id,
+              mode: mode.mode,
+              modelLabel: mode.model,
+              visibleMark: true,
+            })
+          ).data
+        : marked;
+      await storage.put(markedKey, data, "image/jpeg");
       await db.update(results).set({ markedKey }).where(eq(results.id, r.id));
-      key = markedKey;
-    } else key = r.markedKey;
+      if (r.markedKey && r.markedKey !== markedKey) await storage.delete(r.markedKey).catch(() => {});
+    }
+    key = markedKey;
   }
   await db
     .update(results)
@@ -157,6 +176,7 @@ export async function deleteResult(userId: string, resultId: string): Promise<vo
     .where(and(eq(results.id, resultId), eq(results.userId, userId)));
   if (!r) throw new NotFoundError("Photo not found");
   const storage = getStorage();
-  for (const k of [r.imageKey, r.previewKey, r.markedKey]) if (k) await storage.delete(k);
+  // The whole folder: the full file, the preview and every marked copy ever made.
+  await storage.deletePrefix(keys.resultPrefix(userId, r.id));
   await db.update(results).set({ deletedAt: new Date() }).where(eq(results.id, r.id));
 }

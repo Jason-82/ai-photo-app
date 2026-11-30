@@ -4,6 +4,7 @@ import { authSessions, consents, creditLedger, requests, results, uploads, users
 import { getEmail, templates } from "./email";
 import { audit } from "./events";
 import { dispatch } from "./jobs";
+import { clampPassMark } from "./pipeline/settings";
 import { QUEUES } from "./queue";
 import { getStorage, keys } from "./storage";
 import { getUser } from "./users";
@@ -60,6 +61,7 @@ export async function exportAccountData(userId: string) {
       credits: user.credits,
       ageConfirmedAt: user.ageConfirmedAt,
       visibleMarkDefault: user.visibleMarkDefault,
+      faceMatchPassMark: user.likenessThreshold,
     },
     consents: cons.map((c) => ({ type: c.type, textVersion: c.textVersion, acceptedAt: c.acceptedAt, revokedAt: c.revokedAt })),
     verifications: await Promise.all(
@@ -104,6 +106,13 @@ export async function exportAccountData(userId: string) {
 
 export async function setVisibleMarkDefault(userId: string, on: boolean): Promise<void> {
   await getDb().update(users).set({ visibleMarkDefault: on }).where(eq(users.id, userId));
+}
+
+/** The user's own face match pass mark (kept between 90 and 99.9), or null for the default. */
+export async function setPassMark(userId: string, mark: number | null): Promise<number | null> {
+  const value = mark === null ? null : clampPassMark(mark);
+  await getDb().update(users).set({ likenessThreshold: value }).where(eq(users.id, userId));
+  return value;
 }
 
 export async function usersByIds(ids: string[]) {

@@ -39,6 +39,12 @@ export function errorResponse(err: unknown) {
     );
   }
   console.error("[api] unhandled error", err);
+  // Bad AWS keys stop every upload and selfie check; say it's the face check, not the photo (the log has the fix).
+  if (err instanceof Error && err.name === "RekognitionAccessError")
+    return json(
+      { error: { code: "face_check_unavailable", message: "Our face check isn't working right now. Please try again later." } },
+      503,
+    );
   return json({ error: { code: "server_error", message: "Something went wrong. Please try again." } }, 500);
 }
 

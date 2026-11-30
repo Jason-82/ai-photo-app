@@ -8,6 +8,7 @@ import {
   contentRules,
   creditPacks,
   flags,
+  modelCalls,
   presets,
   requests,
   resultFeedback,
@@ -18,6 +19,8 @@ import {
 } from "../db/schema";
 import { NotFoundError, UserError } from "../errors";
 import { audit } from "../events";
+import { getModel } from "../models/catalog";
+import { defaultPassMark } from "../pipeline/settings";
 import { getStorage } from "../storage";
 
 /* --------------------------- metrics and costs --------------------------- */
@@ -188,6 +191,105 @@ export async function viewImageUrl(
   if (!key) throw new NotFoundError("Image no longer stored (it may have passed its retention window).");
   await audit(adminId, "view_user_image", { type: kind, id }, undefined, ip);
   return getStorage().signedUrl(key, { expiresInSeconds: 120 });
+}
+
+/**
+ * A small JPEG of a user image for staff review screens, audit-logged like viewImageUrl.
+ * Full-size candidates are 2K PNGs, too heavy to show a dozen at once.
+ */
+export async function viewImageThumb(
+  adminId: string,
+  kind: "candidate" | "upload" | "result" | "verification",
+  id: string,
+  ip?: string | null,
+  edge = 640,
+): Promise<Buffer> {
+  const db = getDb();
+  let key: string | null | undefined;
+  if (kind === "candidate") key = (await db.select({ k: candidates.imageKey }).from(candidates).where(eq(candidates.id, id)))[0]?.k;
+  if (kind === "upload") key = (await db.select({ k: uploads.imageKey }).from(uploads).where(eq(uploads.id, id)))[0]?.k;
+  if (kind === "result") key = (await db.select({ k: results.previewKey }).from(results).where(eq(results.id, id)))[0]?.k;
+  if (kind === "verification")
+    key = (await db.select({ k: verifications.selfieKey }).from(verifications).where(eq(verifications.id, id)))[0]?.k;
+  if (!key) throw new NotFoundError("Image no longer stored (it may have passed its retention window).");
+  await audit(adminId, "view_user_image", { type: kind, id }, undefined, ip);
+  const sharp = (await import("sharp")).default;
+  return sharp(await getStorage().get(key))
+    .resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 82 })
+    .toBuffer();
+}
+
+/* ----------------------------- face check review ----------------------------- */
+
+function modelLabel(key: string): string {
+  try {
+    return getModel(key).label;
+  } catch {
+    return key;
+  }
+}
+
+/**
+ * Every picture a request made, shown or held back, with its face score, the
+ * model that made it and why it failed: for checking the face match pass mark
+ * by eye (the Face Check Spec's calibration) and seeing which model ran.
+ */
+export async function candidateReview(requestId: string) {
+  const db = getDb();
+  const [req] = await db
+    .select({
+      id: requests.id,
+      status: requests.status,
+      model: requests.model,
+      likenessThreshold: requests.likenessThreshold,
+      costUsd: requests.costUsd,
+      error: requests.error,
+    })
+    .from(requests)
+    .where(eq(requests.id, requestId));
+  if (!req) return null;
+  const [rows, delivered, checkedBy] = await Promise.all([
+    db
+      .select({
+        id: candidates.id,
+        batch: candidates.batch,
+        idx: candidates.idx,
+        status: candidates.status,
+        passed: candidates.passed,
+        model: candidates.model,
+        likenessScore: candidates.likenessScore,
+        cloneMaxScore: candidates.cloneMaxScore,
+        failReasons: candidates.failReasons,
+        error: candidates.error,
+        costUsd: candidates.costUsd,
+        harmonized: candidates.harmonized,
+        imageKey: candidates.imageKey,
+        imagesPurgedAt: candidates.imagesPurgedAt,
+      })
+      .from(candidates)
+      .where(eq(candidates.requestId, requestId))
+      .orderBy(candidates.batch, candidates.idx),
+    db.select({ candidateId: results.candidateId }).from(results).where(eq(results.requestId, requestId)),
+    // Which face service actually scored this request (the setting may have changed since).
+    db
+      .selectDistinct({ provider: modelCalls.provider })
+      .from(modelCalls)
+      .where(and(eq(modelCalls.requestId, requestId), eq(modelCalls.operation, "compare_faces"))),
+  ]);
+  const shown = new Set(delivered.map((d) => d.candidateId));
+  return {
+    request: { ...req, modelLabel: modelLabel(req.model) },
+    passMark: req.likenessThreshold ?? defaultPassMark(),
+    checkedBy: checkedBy.map((c) => c.provider),
+    candidates: rows.map(({ imageKey, imagesPurgedAt, ...c }) => ({
+      ...c,
+      modelLabel: modelLabel(c.model),
+      delivered: shown.has(c.id),
+      imageAvailable: Boolean(imageKey && !imagesPurgedAt),
+      purged: Boolean(imagesPurgedAt),
+    })),
+  };
 }
 
 /* --------------------------- user actions --------------------------- */

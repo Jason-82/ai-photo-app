@@ -64,7 +64,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <main className="pb-16 pt-6">{children}</main>
         <footer className="border-t border-line/70 py-8 text-sm text-muted">
           <div className="mx-auto flex max-w-6xl flex-wrap gap-x-5 gap-y-2 px-4 sm:px-6">
-            <span>Every image is made with AI and labeled with Content Credentials.</span>
+            <span>
+              {env().CONTENT_CREDENTIALS === "on"
+                ? "Every image is made with AI and labeled with Content Credentials."
+                : "Every image is made with AI."}
+            </span>
             <Link href="/takedown" className="underline-offset-2 hover:underline">
               Report an image
             </Link>

@@ -153,7 +153,6 @@ FAL_KEY=<your fal API key>
 PRIMARY_MODEL=nano-banana-2.1@fal
 FALLBACK_MODEL=seedream-5.5@fal
 CUTOUT_DRIVER=fal
-CANDIDATES_PER_BATCH=4
 BATCH_DEADLINE_MS=90000
 ```
 
@@ -162,12 +161,53 @@ BATCH_DEADLINE_MS=90000
   - Nano Banana 2.1 (Google, through fal) has the strongest published evidence for keeping a person's likeness.
   - Seedream 5.5 (ByteDance, through fal) takes over if fal can't reach Google's model.
   - BiRefNet on fal does the background removal for "Keep me exact".
-- **Still stand-ins:** the selfie and face checks, the scene writer and payments. So results aren't filtered for likeness or quality yet, and checkout credits are free.
-- **Cost:** each request makes 4 images for about $0.26 on your fal account. The last two lines keep it to 4 images and allow up to 90 seconds for them; remove them later.
+- **Still stand-ins:** the live selfie check, the scene writer and payments, and the face check until you turn it on (next section). Checkout credits are free.
+- **Cost:** each request makes 6 images, about $0.38 on your fal account, and up to 12 when the face check holds some back. The last line allows up to 90 seconds for them; remove it later.
 - **Privacy:** the app asks fal not to store photos or results and to make nothing public.
 - **Other models to try:** set `PRIMARY_MODEL` to `kling-image-4@fal`, `gpt-image-2.6-flare@fal` or `seedream-5.5@fal`, then redeploy.
 
 Upload fresh photos after switching: photos uploaded in demo mode were cut out by the stand-in.
+
+#### Turn on the real face check (Amazon Rekognition)
+
+Without this, private test mode passes every picture, however little it looks like you. The real check scores every picture against your photos and holds back the ones under your pass mark.
+
+0. **Merge the update first.** The face check came in an update that also changes the database. Merge its pull request into `main` and let the production deployment finish: that deployment updates the database. Until then, the update's preview link fails ("column likeness_threshold does not exist"), because previews share the production database without updating it.
+1. **Make an AWS user for this app.** In the AWS console, open IAM, then Users, then Create user. Name it after the app, for example `elsewhere-face-check`. It doesn't need console access.
+2. **Give it only the face check permissions.** Open the user, then Add permissions, Create inline policy, JSON, and paste:
+
+   ```json
+   {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["rekognition:CompareFaces", "rekognition:DetectFaces", "rekognition:DetectModerationLabels", "rekognition:RecognizeCelebrities"], "Resource": "*"}]}
+   ```
+
+   The user from your other project works too if it has these four actions. A separate user per app is safer: you can switch one off without breaking the other.
+3. **Make an access key.** On the user's Security credentials tab, choose Create access key, then "Application running outside AWS". Copy both values now; AWS shows the secret only once.
+4. **Add these in Vercel** (Settings, Environment Variables, Production), and delete `CANDIDATES_PER_BATCH` if you set it to 4 earlier:
+
+   ```
+   FACE_DRIVER=rekognition
+   AWS_ACCESS_KEY_ID=<the access key>
+   AWS_SECRET_ACCESS_KEY=<the secret access key>
+   AWS_REGION=us-east-1
+   ```
+
+5. **Redeploy.** `/api/health` then shows `"faceChecks": "rekognition"`. If AWS refuses the keys, uploads say "Our face check isn't working right now" and requests fail before any image is paid for. The Vercel function logs and the admin face check panel say "Amazon Rekognition refused this app's AWS keys", with what to check.
+
+How it decides:
+
+- **The score.** Each picture is compared with your selfie and with up to three of the photos you picked, each cropped to your face. The best match counts, from 0 to 100. This follows the Face Check Spec from your other project. A photo only counts as a reference if it matches your selfie at least as closely as your pass mark.
+- **The pass mark.** Pictures under it are held back, and the app makes up to two rounds of 6 to find 4 that pass. The default is 99. Anyone can choose their own in Settings, from 90 to 99.9; it takes effect once the real face check is on. If too many requests come back with fewer than 4, add `MAX_BATCHES=3` for a third round.
+- **Seeing the scores.** As an admin, you'll see "Face check · admins only" under each request. It shows every picture, kept or held back, with its score and the model that made it. To pick a pass mark, find the best-scoring picture that doesn't look like you and set the mark just above it.
+- **Cost.** About $0.001 per check: roughly 4 cents for each round of 6 pictures, next to about 38 cents for the images.
+- **Wrong or missing permissions** are caught before any picture is paid for: the first request on each server sends AWS a blank test image (never your photos) to try each action.
+- **Your photos at AWS.** AWS may keep images sent to Rekognition to improve its services unless your account opts out. Opting out takes a few minutes: AWS Organizations, Policies, "AI services opt-out policies".
+- **Still a stand-in:** the live selfie check (it needs more AWS setup). Your webcam selfie still counts as one of the references.
+
+#### Optional settings while you test
+
+- `CONTENT_CREDENTIALS=off` leaves Content Credentials out of new pictures. With them on, apps like Instagram and TikTok can label your posts as AI. Pictures made earlier keep theirs, except copies downloaded with the visible mark. It only works with `PRIVATE_TEST_MODE=true`: the consent text and terms promise AI labels, so before a public launch, counsel would need to change those first ([launch checklist](launch-checklist.md#content-credentials)). Nano Banana pictures also carry Google's invisible SynthID watermark, which the app can't remove.
+- `HARMONIZE=model` adds a pass for "Keep me exact" that relights you to match the scene, at the cost of one more image each. Keep me exact pastes in your original pixels, pose and lighting, so it works best with a well-lit photo where you aren't holding a phone.
+- The visible "AI" mark is off unless someone turns it on in Settings or when downloading.
 
 ### Going live: real providers
 

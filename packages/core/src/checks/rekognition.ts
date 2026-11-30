@@ -29,10 +29,52 @@ const toBox = (b?: BoundingBox): FaceBox => ({
   height: b?.Height ?? 0,
 });
 
+/**
+ * Three tries for throttling and network errors, and a hung call gives up instead of holding the
+ * batch. Keys set for the app are passed on their own: Vercel's functions can carry an
+ * AWS_SESSION_TOKEN of the platform's, and the SDK would pair it with the app's long-lived key,
+ * which AWS then rejects as an invalid security token.
+ */
+function rekognitionClient(region: string): RekognitionClient {
+  const { AWS_ACCESS_KEY_ID: accessKeyId, AWS_SECRET_ACCESS_KEY: secretAccessKey } = env();
+  return new RekognitionClient({
+    region,
+    maxAttempts: 3,
+    requestHandler: { requestTimeout: 15_000, connectionTimeout: 5_000, throwOnRequestTimeout: true },
+    ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),
+  });
+}
+
 let client: RekognitionClient | undefined;
 function rk(): RekognitionClient {
-  client ??= new RekognitionClient({ region: env().AWS_REGION });
+  client ??= rekognitionClient(env().AWS_REGION);
   return client;
+}
+
+/** Wrong, expired or under-permissioned keys: retrying won't help, so say what to fix. */
+const ACCESS_ERRORS = new Set([
+  "AccessDeniedException",
+  "UnrecognizedClientException",
+  "InvalidSignatureException",
+  "IncompleteSignatureException",
+  "MissingAuthenticationTokenException",
+  "ExpiredTokenException",
+  "InvalidClientTokenId",
+  "CredentialsProviderError",
+]);
+
+export class RekognitionAccessError extends Error {
+  constructor(cause: Error) {
+    super(
+      `Amazon Rekognition refused this app's AWS keys (${cause.name}). Check AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_REGION, and that the IAM user may call rekognition:CompareFaces, DetectFaces, DetectModerationLabels and RecognizeCelebrities.`,
+      { cause },
+    );
+    this.name = "RekognitionAccessError";
+  }
+}
+
+function explain(err: unknown): unknown {
+  return err instanceof Error && ACCESS_ERRORS.has(err.name) ? new RekognitionAccessError(err) : err;
 }
 
 /**
@@ -44,9 +86,11 @@ export class RekognitionFaceService implements FaceService {
   readonly provider = "rekognition";
 
   async detectFaces(image: Buffer): Promise<DetectedFace[]> {
-    const res = await rk().send(
-      new DetectFacesCommand({ Image: { Bytes: await forAnalysis(image) }, Attributes: ["DEFAULT", "AGE_RANGE"] }),
-    );
+    const res = await rk()
+      .send(new DetectFacesCommand({ Image: { Bytes: await forAnalysis(image) }, Attributes: ["DEFAULT", "AGE_RANGE"] }))
+      .catch((err) => {
+        throw explain(err);
+      });
     return (res.FaceDetails ?? []).map((f) => ({
       box: toBox(f.BoundingBox),
       confidence: f.Confidence ?? 0,
@@ -77,17 +121,21 @@ export class RekognitionFaceService implements FaceService {
       if (err instanceof Error && err.name === "InvalidParameterException") {
         return { sourceFaceFound: !/source/i.test(err.message), faces: [] };
       }
-      throw err;
+      throw explain(err);
     }
   }
 
   async moderate(image: Buffer): Promise<ModerationLabel[]> {
-    const res = await rk().send(
-      new DetectModerationLabelsCommand({
-        Image: { Bytes: await forAnalysis(image) },
-        MinConfidence: Math.min(50, env().MODERATION_MIN_CONFIDENCE),
-      }),
-    );
+    const res = await rk()
+      .send(
+        new DetectModerationLabelsCommand({
+          Image: { Bytes: await forAnalysis(image) },
+          MinConfidence: Math.min(50, env().MODERATION_MIN_CONFIDENCE),
+        }),
+      )
+      .catch((err) => {
+        throw explain(err);
+      });
     return (res.ModerationLabels ?? []).map((l) => ({
       name: l.Name ?? "",
       parent: l.ParentName || undefined,
@@ -97,7 +145,11 @@ export class RekognitionFaceService implements FaceService {
   }
 
   async recognizeCelebrities(image: Buffer): Promise<CelebrityHit[]> {
-    const res = await rk().send(new RecognizeCelebritiesCommand({ Image: { Bytes: await forAnalysis(image) } }));
+    const res = await rk()
+      .send(new RecognizeCelebritiesCommand({ Image: { Bytes: await forAnalysis(image) } }))
+      .catch((err) => {
+        throw explain(err);
+      });
     return (res.CelebrityFaces ?? []).map((c) => ({
       name: c.Name ?? "unknown",
       id: c.Id,
@@ -115,7 +167,7 @@ export class RekognitionFaceService implements FaceService {
 export class RekognitionLivenessService implements LivenessService {
   readonly provider = "rekognition";
   private readonly region = env().LIVENESS_AWS_REGION ?? env().AWS_REGION;
-  private readonly client = new RekognitionClient({ region: this.region });
+  private readonly client = rekognitionClient(this.region);
 
   async createSession(): Promise<LivenessSession> {
     const res = await this.client.send(new CreateFaceLivenessSessionCommand({ Settings: { AuditImagesLimit: 0 } }));

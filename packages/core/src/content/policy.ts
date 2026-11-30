@@ -1,4 +1,4 @@
-import type { CelebrityHit, DetectedFace, FaceMatch, ModerationLabel } from "../checks/types";
+import type { CelebrityHit, CompareResult, DetectedFace, FaceMatch, ModerationLabel } from "../checks/types";
 import type { FaceBox, JudgeVerdict, SceneTag } from "../db/schema";
 import { iou } from "../images/process";
 import { SWIMWEAR_TAGS } from "./presets";
@@ -96,6 +96,25 @@ export function celebrityOnOtherFaces(hits: CelebrityHit[], userFace: FaceBox | 
  * other face may match them too (models often paste the user's face onto
  * companions).
  */
+/**
+ * One picture compared with several references of the user: each face in the picture keeps its
+ * best similarity to any reference (the Face Check Spec's "several references, best score"). Every
+ * comparison sees the same picture, so its faces are matched across comparisons by position.
+ * Never averaged: a reference that misses an angle can't drag a good match down.
+ */
+export function bestOfComparisons(results: CompareResult[]): FaceMatch[] {
+  const merged: FaceMatch[] = [];
+  for (const r of results) {
+    if (!r.sourceFaceFound) continue;
+    for (const f of r.faces) {
+      const same = merged.find((m) => iou(m.box, f.box) >= 0.5);
+      if (same) same.similarity = Math.max(same.similarity, f.similarity);
+      else merged.push({ box: f.box, similarity: f.similarity });
+    }
+  }
+  return merged.sort((a, b) => b.similarity - a.similarity);
+}
+
 export function evaluateLikeness(faces: FaceMatch[], opts: { likenessThreshold: number; cloneThreshold: number }) {
   const [best, ...others] = faces;
   const cloneMax = others.reduce((m, f) => Math.max(m, f.similarity), 0);

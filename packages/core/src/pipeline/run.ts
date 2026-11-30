@@ -21,6 +21,7 @@ import type { CallContext } from "../telemetry";
 import { getUser } from "../users";
 import { deliverResult } from "./deliver";
 import { LeaseLostError } from "./lease";
+import { assertFaceChecksAllowed, verifiedPhotoReferences } from "./likeness";
 import { TERMINAL_STATUSES } from "./requests";
 import { scoreCandidate } from "./score";
 import { type PipelineSettings, pipelineSettings } from "./settings";
@@ -43,6 +44,8 @@ type Prepared = {
   scene: SceneSpec;
   prompt: string;
   refs: ImageInput[];
+  /** The user's photos, cropped to their face and checked against the selfie, for face scores. */
+  faceRefs: Buffer[];
   exact?: ExactInputs;
   refineBase?: Buffer;
   preset?: PresetRow;
@@ -216,7 +219,11 @@ async function readyCutoutUpload(req: RequestRow) {
   return done.cutoutStatus === "ready" ? done : undefined;
 }
 
-async function prepareInputs(req: RequestRow): Promise<Pick<Prepared, "refs" | "exact" | "refineBase">> {
+async function prepareInputs(
+  req: RequestRow,
+  selfie: Buffer,
+  settings: PipelineSettings,
+): Promise<Pick<Prepared, "refs" | "faceRefs" | "exact" | "refineBase">> {
   const db = getDb();
   const storage = getStorage();
   const ups = await db.select().from(uploads).where(inArray(uploads.id, req.uploadIds));
@@ -225,6 +232,14 @@ async function prepareInputs(req: RequestRow): Promise<Pick<Prepared, "refs" | "
   }
   const refs: ImageInput[] = await Promise.all(
     ups.map(async (u) => ({ data: await storage.get(u.referenceKey!), mimeType: "image/jpeg" as const, role: "identity" as const })),
+  );
+  // Checked before anything is generated, so bad AWS keys fail the request before any model is paid for.
+  await assertFaceChecksAllowed({ requestId: req.id });
+  const faceRefs = await verifiedPhotoReferences(
+    selfie,
+    refs.map((r) => r.data),
+    settings,
+    { requestId: req.id },
   );
   const canvas = aspectSize(req.aspect as Aspect, req.resolution as Resolution);
 
@@ -264,7 +279,7 @@ async function prepareInputs(req: RequestRow): Promise<Pick<Prepared, "refs" | "
       .png()
       .toBuffer();
   }
-  return { refs, exact, refineBase };
+  return { refs, faceRefs, exact, refineBase };
 }
 
 function generateRequestFor(req: RequestRow, p: Prepared, seed: number, signal: AbortSignal): GenerateRequest {
@@ -344,7 +359,15 @@ async function produceCandidate(
       .set({ status: "scoring", imageKey, rawKey, model: out.modelKey, costUsd: out.costUsd.toFixed(5) })
       .where(eq(candidates.id, row.id));
     const s = await scoreCandidate(
-      { image: img, selfie, sceneDescription: p.scene.sceneDescription, tags: p.scene.tags, companions: req.companions, settings },
+      {
+        image: img,
+        selfie,
+        references: p.faceRefs,
+        sceneDescription: p.scene.sceneDescription,
+        tags: p.scene.tags,
+        companions: req.companions,
+        settings,
+      },
       ctx,
     );
     await db
@@ -375,6 +398,8 @@ async function produceCandidate(
         latencyMs: Math.round(performance.now() - started),
       })
       .where(eq(candidates.id, row.id));
+    // AWS refusing the keys fails every candidate the same way: stop the request instead of paying for more images.
+    if ((err as Error)?.name === "RekognitionAccessError") throw err;
   }
 }
 
@@ -403,7 +428,9 @@ async function runBatch(
   // A batch deadline keeps the request near the 45-second target even when a provider stalls.
   const timeout = AbortSignal.timeout(settings.batchDeadlineMs);
   const deadline = stop ? AbortSignal.any([timeout, stop]) : timeout;
-  await Promise.allSettled(rows.map((row) => produceCandidate(req, row, model, p, selfie, settings, deadline)));
+  const settled = await Promise.allSettled(rows.map((row) => produceCandidate(req, row, model, p, selfie, settings, deadline)));
+  const denied = settled.find((s) => s.status === "rejected" && (s.reason as Error)?.name === "RekognitionAccessError");
+  if (denied) throw (denied as PromiseRejectedResult).reason;
 }
 
 /** Keep me exact, pass 2 (HARMONIZE=model), only for the chosen four; falls back to pass 1 on any problem. */
@@ -437,6 +464,7 @@ async function harmonizeChosen(
       {
         image: h,
         selfie,
+        references: p.faceRefs,
         sceneDescription: p.scene.sceneDescription,
         tags: p.scene.tags,
         companions: req.companions,
@@ -450,6 +478,24 @@ async function harmonizeChosen(
     console.warn(`[pipeline] harmonize failed for ${candidateId}: ${(err as Error).message}`);
     return { image: img, harmonized: false };
   }
+}
+
+/**
+ * When the face match alone held pictures back, point to the pass mark. `all` is true when every
+ * picture that didn't pass failed only on the face match (so the note can say that's why).
+ */
+async function passMarkHint(req: RequestRow, passMark: number): Promise<{ text: string; all: boolean } | null> {
+  if (env().FACE_DRIVER === "mock") return null;
+  const failed = await getDb()
+    .select({ reasons: candidates.failReasons })
+    .from(candidates)
+    .where(and(eq(candidates.requestId, req.id), eq(candidates.passed, false)));
+  const faceOnly = failed.filter((c) => c.reasons.length === 1 && c.reasons[0] === "likeness");
+  if (!faceOnly.length) return null;
+  return {
+    text: `Your face match pass mark is ${Math.round(passMark * 10) / 10}; you can change it in Settings.`,
+    all: faceOnly.length === failed.length,
+  };
 }
 
 async function flagSafetyFailures(req: RequestRow) {
@@ -551,7 +597,9 @@ export async function runRequest(requestId: string): Promise<void> {
 async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortController }): Promise<void> {
   const requestId = req.id;
   const db = getDb();
-  const settings = pipelineSettings();
+  const defaults = pipelineSettings();
+  // The pass mark the request was made with (the user's own or the default then); older rows use today's default.
+  const settings = { ...defaults, likenessThreshold: req.likenessThreshold ?? defaults.likenessThreshold };
   const storage = getStorage();
   await db
     .update(candidates)
@@ -578,7 +626,7 @@ async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortCo
       return;
     }
     await update(req, { scene: scenePart.scene, prompt: scenePart.prompt, status: "generating" });
-    const prepared: Prepared = { ...scenePart, ...(await prepareInputs(req)) };
+    const prepared: Prepared = { ...scenePart, ...(await prepareInputs(req, selfie, settings)) };
 
     const model = getModel(req.model);
     const passedCount = async () =>
@@ -635,6 +683,7 @@ async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortCo
       (await db.select({ n: sql<number>`count(*)::int` }).from(results).where(eq(results.requestId, req.id))) as [{ n: number }]
     )[0].n;
     await flagSafetyFailures(req);
+    const passMarkNote = await passMarkHint(req, settings.likenessThreshold);
     const [{ total }] = (await db
       .select({ total: sql<string>`coalesce(sum(${modelCalls.costUsd}), 0)::text` })
       .from(modelCalls)
@@ -644,7 +693,9 @@ async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortCo
       await finish(
         req,
         "failed",
-        "None of the versions passed our quality and safety checks, so your credit was refunded. Try a different photo or scene.",
+        passMarkNote?.all
+          ? `None of the versions matched your face closely enough, so your credit was refunded. ${passMarkNote.text}`
+          : `None of the versions passed our quality and safety checks, so your credit was refunded. Try a different photo or scene.${passMarkNote ? ` ${passMarkNote.text}` : ""}`,
         undefined,
         { costUsd: total },
       );
@@ -653,7 +704,9 @@ async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortCo
     const complete = delivered >= settings.resultsPerRequest;
     await update(req, {
       status: complete ? "complete" : "partial",
-      note: complete ? null : `Only ${delivered} of ${settings.resultsPerRequest} versions passed our quality and safety checks.`,
+      note: complete
+        ? null
+        : `Only ${delivered} of ${settings.resultsPerRequest} versions passed our quality and safety checks.${passMarkNote ? ` ${passMarkNote.text}` : ""}`,
       completedAt: new Date(),
       costUsd: total,
       statusDetail: null,

@@ -23,9 +23,11 @@ browser ──► apps/web (Next.js)
 | 2. Cut out the user | `runCutout` (worker job, right after upload) | Crop to the matched person, segment (BiRefNet), erase other faces from the alpha, trim. |
 | 3. Write the scene prompt | `pipeline/run.ts` `prepareScene` | Presets use curated text with no LLM call. Free text goes to the Claude writer (structured output, user text treated as data), and its output is re-checked by the deterministic rules. |
 | 4. Generate candidates | `produceCandidate` × 6 in parallel, with a batch deadline | Keep me exact: canvas, edit mask, background generation, then paste back the original pixels (optionally color-matched). Reimagine: references plus prompt. |
-| 5. Score | `pipeline/score.ts` | In parallel: CompareFaces (likeness and the clone check), DetectFaces (ages), moderation, celebrity recognition, and the Claude vision judge. `decide()` applies the policy. |
-| 6. Pick and label | `pipeline/deliver.ts` | Best four by rank. The optional model harmonization pass, with face paste-back, runs only for those four. Every file gets C2PA (full and preview); the optional watermark comes first. pHash is indexed for takedowns. |
+| 5. Score | `pipeline/score.ts` | In parallel: CompareFaces (likeness and the clone check), DetectFaces (ages), moderation, celebrity recognition, and the Claude vision judge. `decide()` applies the policy. Likeness is the best match against the verified selfie and up to three of the request's photos (`pipeline/likeness.ts`: each cropped to the face and re-checked against the selfie first), held to the request's pass mark: the user's own (90 to 99.9, in Settings) or the default, 99 with Rekognition. |
+| 6. Pick and label | `pipeline/deliver.ts` | Best four by rank. The optional model harmonization pass, with face paste-back, runs only for those four. Every file gets C2PA (full and preview) unless `CONTENT_CREDENTIALS=off`; the optional watermark comes first. pHash is indexed for takedowns (they fall back to it when a file has no C2PA). |
 | 7. Refine | `createRefinement` → the same run with `kind = "refine"` | The chosen result is the base, the original references always come along, and likeness is always checked against the verified selfie. |
+
+Admins see every candidate of their requests, with its face score, model and reasons, under the results ("Face check · admins only"): the way to pick a pass mark by eye.
 
 If fewer than four pass, a second batch runs (`MAX_BATCHES`). Zero passes refunds the credit automatically. A request is idempotent: a retried job resumes and keeps candidates that already passed.
 

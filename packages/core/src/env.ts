@@ -72,6 +72,8 @@ function aliasEnv(): void {
 
 const bool = z.enum(["true", "false", "1", "0", "yes", "no"]).transform((v) => v === "true" || v === "1" || v === "yes");
 const num = (def: number) => z.coerce.number().default(def);
+/** A number with no default; a blank value counts as unset (Number("") would be 0). */
+const optionalNum = z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().optional());
 const csv = z
   .string()
   .default("")
@@ -151,6 +153,9 @@ const schema = z.object({
   FACE_DRIVER: z.enum(["mock", "rekognition"]).default("mock"),
   LIVENESS_DRIVER: z.enum(["mock", "rekognition"]).default("mock"),
   AWS_REGION: z.string().default("us-east-1"),
+  /** Read by the AWS SDK itself; listed so the deploy check can tell they're missing. */
+  AWS_ACCESS_KEY_ID: z.string().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().optional(),
   LIVENESS_AWS_REGION: z.string().optional(),
   LIVENESS_MIN_CONFIDENCE: num(90),
   LIVENESS_IDENTITY_POOL_ID: z.string().optional(),
@@ -184,7 +189,12 @@ const schema = z.object({
   RESULTS_PER_REQUEST: num(4),
   MAX_BATCHES: num(2),
   UPLOAD_MATCH_THRESHOLD: num(95),
-  LIKENESS_THRESHOLD: num(90),
+  /**
+   * The default face match pass mark (Rekognition similarity, 0 to 100) for users who haven't chosen
+   * their own in Settings. Unset: 99. Ignored with FACE_DRIVER=mock, which always uses 90 (its
+   * scores are made up).
+   */
+  LIKENESS_THRESHOLD: optionalNum,
   CLONE_THRESHOLD: num(80),
   CELEBRITY_MIN_CONFIDENCE: num(90),
   QUALITY_MIN_OVERALL: num(6),
@@ -199,6 +209,8 @@ const schema = z.object({
   ALLOW_SWIMWEAR: bool.default(true),
 
   // Labels
+  /** "off" leaves Content Credentials out of new pictures (decide with counsel before a public launch). */
+  CONTENT_CREDENTIALS: z.enum(["on", "off"]).default("on"),
   C2PA_CERT_FILE: z.string().optional(),
   C2PA_KEY_FILE: z.string().optional(),
   /** The same certificate chain and key as PEM text (or base64 of the PEM), for hosts without files, like Vercel. */
@@ -306,10 +318,28 @@ export function productionProblems(e: Env): string[] {
   if (e.JOB_RUNNER === "inline" && (!e.CRON_SECRET || e.CRON_SECRET.length < 16))
     problems.push("CRON_SECRET (16+ random characters) is required with JOB_RUNNER=inline, so scheduled jobs can run");
   // Files outside the function bundle can't be read on Vercel.
-  if (vercel && e.C2PA_CERT_FILE && !(e.C2PA_CERT_PEM && e.C2PA_KEY_PEM))
-    problems.push("On Vercel, put the C2PA certificate and key in C2PA_CERT_PEM and C2PA_KEY_PEM; C2PA_CERT_FILE can't be read there");
-  else if (!((e.C2PA_CERT_FILE && e.C2PA_KEY_FILE) || (e.C2PA_CERT_PEM && e.C2PA_KEY_PEM) || e.C2PA_DEV_CERTS))
-    problems.push("Content Credentials need a signing certificate: C2PA_CERT_PEM and C2PA_KEY_PEM (or C2PA_DEV_CERTS=true for a demo)");
+  if (e.CONTENT_CREDENTIALS === "on") {
+    if (vercel && e.C2PA_CERT_FILE && !(e.C2PA_CERT_PEM && e.C2PA_KEY_PEM))
+      problems.push("On Vercel, put the C2PA certificate and key in C2PA_CERT_PEM and C2PA_KEY_PEM; C2PA_CERT_FILE can't be read there");
+    else if (!((e.C2PA_CERT_FILE && e.C2PA_KEY_FILE) || (e.C2PA_CERT_PEM && e.C2PA_KEY_PEM) || e.C2PA_DEV_CERTS))
+      problems.push(
+        "Content Credentials need a signing certificate: C2PA_CERT_PEM and C2PA_KEY_PEM (or C2PA_DEV_CERTS=true for a demo, or CONTENT_CREDENTIALS=off)",
+      );
+  }
+  // The consent text and terms promise AI labels on every image; they'd need changing (with counsel) first.
+  if (e.CONTENT_CREDENTIALS === "off" && !e.PRIVATE_TEST_MODE)
+    problems.push(
+      "CONTENT_CREDENTIALS=off is only for private test mode (PRIVATE_TEST_MODE=true): the consent text and terms promise AI labels on every image",
+    );
+  // Vercel has no AWS role to fall back on, so the SDK needs keys.
+  if (
+    vercel &&
+    (e.FACE_DRIVER === "rekognition" || e.LIVENESS_DRIVER === "rekognition") &&
+    !(e.AWS_ACCESS_KEY_ID && e.AWS_SECRET_ACCESS_KEY)
+  )
+    problems.push("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are required for Amazon Rekognition (FACE_DRIVER=rekognition)");
+  if (e.LIKENESS_THRESHOLD !== undefined && !(e.LIKENESS_THRESHOLD > 0 && e.LIKENESS_THRESHOLD < 100))
+    problems.push("LIKENESS_THRESHOLD is a face match pass mark between 0 and 100, for example 99");
   if (e.LLM_DRIVER === "claude" && !process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN)
     problems.push("ANTHROPIC_API_KEY is required for LLM_DRIVER=claude");
   if (e.PAYMENTS_DRIVER === "stripe" && (!e.STRIPE_SECRET_KEY || !e.STRIPE_WEBHOOK_SECRET))

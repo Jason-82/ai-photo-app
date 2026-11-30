@@ -26,6 +26,8 @@ Before the beta (Gate A passed) and before the public launch. Items marked **cou
   - Default encryption is on (or set `S3_KMS_KEY_ID`).
   - Versioning stays off for user images, or add a lifecycle rule that expires old versions within the retention windows.
 - [ ] Do not create Rekognition face collections. Comparing on the fly means no face templates are stored.
+- [ ] Calibrate the default face match pass mark (`LIKENESS_THRESHOLD`, 99 when unset) on real requests, as in the Face Check Spec: sort 15 to 20 pictures by eye into "me" and "not me", then take the best "not me" score plus 0.1, as long as it's at or below the lowest "me" score. The admin face check panel under each request shows the scores. Recalibrate when the image model changes.
+- [ ] Watch cost per request once users can pick a strict pass mark (up to 99.9): a request whose pictures all miss it makes two full batches and then refunds the credit.
 
 ## Model providers
 
@@ -42,6 +44,7 @@ Before the beta (Gate A passed) and before the public launch. Items marked **cou
 
 ## Content Credentials
 
+- [ ] Decide with counsel whether downloads carry Content Credentials (`CONTENT_CREDENTIALS`, on by default). `off` is accepted only in private test mode, because the consent text, terms and onboarding promise AI labels; to launch without them, change those texts with counsel (bump the consent version) and the deploy check. Machine-readable AI labels are expected under EU AI Act Article 50 (from August 2026) and, for large providers, California's AI Transparency Act. Social apps such as Instagram and TikTok read them to label posts as AI.
 - [ ] Get a signing certificate from a CA on the C2PA trust list. Set `C2PA_CERT_PEM` and `C2PA_KEY_PEM` (on Vercel; `C2PA_CERT_FILE` and `C2PA_KEY_FILE` work on other hosts), and a timestamp authority in `C2PA_TSA_URL`.
 - [ ] Keep `@contentauth/c2pa-node` at 0.9.8 unless a newer release's Linux binary needs `GLIBCXX_3.4.29` or lower. 0.9.9 and later need GCC 12's C++ runtime, which Vercel's Amazon Linux 2023 doesn't have. The deploy step and `test/vercel.test.ts` check this.
 - [ ] Check a downloaded file with the open-source c2patool. The signer should show as trusted.
