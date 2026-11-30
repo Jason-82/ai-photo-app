@@ -297,6 +297,7 @@ Every push to a branch other than production gets a preview deployment behind a 
 - **Cron:** runs only on production.
   - With a shared database, production's recovery cron also restarts stuck preview requests, using production's code.
   - With a separate preview database, they aren't recovered.
+- **Image model keys:** a preview without `FAL_KEY` still builds, but it can't make images (production builds stop instead). To try images on preview links, tick **Preview** for `FAL_KEY` too.
 
 ## Costs and limits to know
 

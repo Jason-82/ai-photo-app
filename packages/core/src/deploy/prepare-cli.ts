@@ -28,19 +28,6 @@ const problems = [...productionProblems({ ...e, NODE_ENV: "production" }), ...(p
 if (previewBuild && modelProblems.length) {
   console.warn("\n[deploy] This preview can't make images until these are set for Preview in Vercel (Production is checked separately):");
   for (const p of modelProblems) console.warn(`  - ${p}`);
-  // TEMPORARY DIAGNOSTIC (to be removed): which one, as a pause of 45 s per code, visible in GitHub's status times.
-  const first = modelProblems[0]!;
-  const code = first.startsWith("PRIMARY_MODEL")
-    ? first.includes("isn't a model")
-      ? 1
-      : 2
-    : first.startsWith("FALLBACK_MODEL")
-      ? first.includes("isn't a model")
-        ? 3
-        : 4
-      : 5;
-  console.warn(`[diag] preview model problem code ${code}`);
-  await new Promise((r) => setTimeout(r, code * 45_000));
 }
 if (problems.length) {
   console.error("\nThis deployment isn't configured yet. Add these in Vercel (Settings, Environment Variables), then redeploy:\n");
