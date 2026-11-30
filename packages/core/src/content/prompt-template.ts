@@ -22,7 +22,7 @@ function outfitText(outfit: Outfit, tags: SceneTag[]): string {
   const swim = tags.some((t) => SWIMWEAR_TAGS.includes(t));
   switch (outfit) {
     case "keep":
-      return "the same clothes as in the reference photos";
+      return "the same clothes as in the first reference photo";
     case "beach_casual":
       return swim
         ? "beach casual clothes such as a linen shirt, shorts or a sundress (ordinary swimwear is fine)"
@@ -76,7 +76,7 @@ export type PromptArgs = {
 export function reimaginePrompt(a: PromptArgs): string {
   return stripGenericLookWords(
     [
-      "Edit the reference photo. The person must be unmistakably the same real person as in the reference images: keep their exact face shape and proportions, eyes, eyebrows, nose, mouth, ears, hairline and hair, skin tone, skin texture and body shape.",
+      "The reference photos all show the same real person. Make a new photo of them that is unmistakably that person: keep their exact face shape and proportions, eyes, eyebrows, nose, mouth, ears, hairline and hair, skin tone, skin texture and body shape.",
       "Don't make their face rounder, slimmer, younger, smoother or more symmetrical than in the reference images.",
       `Scene: ${a.scene.sceneDescription}`,
       `Time and light: ${a.scene.timeOfDay}, ${a.scene.lighting}`,
@@ -86,6 +86,8 @@ export function reimaginePrompt(a: PromptArgs): string {
       `Person: ${a.scene.pose}, wearing ${outfitText(a.outfit, a.scene.tags)}`,
       `Companions: ${companionText(a.companions)}`,
       `Composition: the person from the reference photos is the clear subject, ${placementText(a.companions, a.scene)}`,
+      // Generators default to a polished, retouched look that reads as fake.
+      "Realism: like an unedited photo from a good phone or camera: real skin texture with pores and fine lines, natural light and shadows, slight grain in low light, no retouching, airbrushing or beauty filter",
       `Output: photorealistic, ${a.aspect} aspect ratio, ${a.resolution}`,
     ].join("\n"),
   );
@@ -136,11 +138,53 @@ export function buildPrompt(a: PromptArgs & { refineText?: string | null; kind: 
   return a.mode === "exact" ? exactBackgroundPrompt(a) : reimaginePrompt(a);
 }
 
-/** The same kind of expression as the user's photos: a wide grin that isn't theirs changes the face (and fails the face check). */
-const OWN_EXPRESSION = "with the same kind of expression as in the reference photos (no wide, toothy grin unless they show one)";
+/**
+ * A soft smile: a blank stare looks stiff, and a wide grin that isn't the user's changes their face
+ * (and fails the face check).
+ */
+const OWN_EXPRESSION = "with a soft, natural smile (no wide, toothy grin unless the reference photos show one)";
 
 export function defaultPose(mode: RequestMode, companions: CompanionSettings): string {
   if (mode === "exact") return "as in the photo";
-  if (companions.count > 0) return `${companions.mood === "walking" ? "walking" : "standing"} naturally and relaxed, ${OWN_EXPRESSION}`;
-  return `a relaxed, natural pose, looking toward the camera, ${OWN_EXPRESSION}`;
+  if (companions.count > 0) return `relaxed and natural, part of the group, ${OWN_EXPRESSION}`;
+  return `a relaxed, natural pose, ${OWN_EXPRESSION}`;
+}
+
+/**
+ * Candid moments, one per picture, so a request's pictures don't all share one stiff pose. Every one keeps
+ * the face toward the camera with at most a soft smile (laughs, glances and turned heads cost likeness),
+ * and none names a prop a scene may lack (a street, a bench, a wall).
+ */
+const groupMoments = (them: string, oneOfThem: string) => [
+  `turning toward the camera in the middle of a conversation with ${them}`,
+  `an arm around ${oneOfThem}, both facing the camera`,
+  `standing close together with ${them}, relaxed`,
+  `leaning in together with ${them} for a friend's photo`,
+  `${them === "the companion" ? "the companion chats" : "the companions chat"} beside them while they look at the camera`,
+  `pausing with ${them} and turning to the camera`,
+];
+const SOLO_MOMENTS = [
+  "relaxed, hands in pockets",
+  "arms loosely crossed, at ease",
+  "pausing and turning to the camera",
+  "standing at a slight angle, head turned toward the camera",
+  "leaning on something nearby, at ease",
+  "one hand adjusting a sleeve or collar, casual",
+];
+/** Companion moods that are already an activity: the Companions line sets the moment. */
+const ACTIVITY_MOODS = new Set(["toasting", "walking", "playing volleyball"]);
+
+/**
+ * The moment for the picture at this index, or null when the companions' activity already sets it.
+ * Companions in the background get solo moments, so the scene keeps them back there.
+ */
+export function momentFor(companions: CompanionSettings, index: number): string | null {
+  if (companions.count > 0 && ACTIVITY_MOODS.has(companions.mood)) return null;
+  const group = companions.count > 0 && companions.placement !== "background";
+  const moments = group
+    ? companions.count === 1
+      ? groupMoments("the companion", "the companion")
+      : groupMoments("the companions", "one of the companions")
+    : SOLO_MOMENTS;
+  return `Moment: ${moments[index % moments.length]}; the main person's face toward the camera, clearly visible and in focus, with a soft, natural smile`;
 }

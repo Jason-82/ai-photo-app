@@ -132,6 +132,26 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
     notes: "Flat $0.10 at 2K whatever the number of references. Confirm with one call: fal's FLUX 3 landing page still leads with video.",
   },
   {
+    key: "flux-2-pro@fal",
+    label: "FLUX.2 [pro] (fal)",
+    maker: "Black Forest Labs",
+    driver: "fal",
+    providerModel: "fal-ai/flux-2-pro/edit",
+    maxInputImages: 8,
+    supportsMask: false,
+    maxPerCall: 1,
+    resolutions: ["1K", "2K"],
+    // $0.03 for the first output megapixel plus $0.015 for every other megapixel of output and input, rounded up:
+    // about $0.075 for a 2K output and $0.045 for each 3-megapixel reference photo.
+    pricing: { perImage: { "1K": 0.03, "2K": 0.075 }, perInputImage: 0.045 },
+    sizeStyle: "image_size_wh",
+    sizeLimits: { multipleOf: 16, maxPixels: 4_194_304 },
+    omitFields: ["num_images"],
+    status: "docs-checked",
+    notes:
+      "Black Forest Labs' photorealism model (fal's model page, Nov 2026): image_urls, image_size {width, height}, seed, output_format; one image per call. The owner's other project used FLUX.2.",
+  },
+  {
     key: "seedream-5.5",
     label: "Seedream 5.5 (BytePlus)",
     maker: "ByteDance",
@@ -278,6 +298,11 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
 
 let cache: ModelSpec[] | undefined;
 
+/** For tests: read MODEL_CATALOG_FILE again on the next call. */
+export function resetCatalogForTests(): void {
+  cache = undefined;
+}
+
 export function catalog(): ModelSpec[] {
   if (cache) return cache;
   const byKey = new Map(DEFAULT_CATALOG.map((m) => [m.key, m]));
@@ -324,6 +349,13 @@ const KEY_FOR: Record<DriverName, keyof Env | undefined> = {
  * Model settings that would fail on the first photo: an unknown model key, or
  * a missing key for its provider. Checked by the deploy step and /api/health.
  */
+/** COMPARE_MODELS as a list of catalog keys (empty when unset). */
+export function compareModelKeys(e: Pick<Env, "COMPARE_MODELS"> = env()): string[] {
+  return e.COMPARE_MODELS.split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
 export function modelSetupProblems(e: Env = env()): string[] {
   const problems: string[] = [];
   for (const [name, key] of [
@@ -340,5 +372,14 @@ export function modelSetupProblems(e: Env = env()): string[] {
     if (needed && !e[needed]) problems.push(`${name}=${key} needs ${needed}`);
   }
   if (e.CUTOUT_DRIVER === "fal" && !e.FAL_KEY) problems.push("CUTOUT_DRIVER=fal needs FAL_KEY");
+  for (const key of compareModelKeys(e)) {
+    const spec = catalog().find((x) => x.key === key);
+    if (!spec) {
+      problems.push(`COMPARE_MODELS has ${key}, which isn't a model the app knows (the list is in packages/core/src/models/catalog.ts)`);
+      continue;
+    }
+    const needed = KEY_FOR[spec.driver];
+    if (needed && !e[needed]) problems.push(`COMPARE_MODELS has ${key}, which needs ${needed}`);
+  }
   return problems;
 }

@@ -1,3 +1,4 @@
+import { candidateReview } from "@app/core/admin";
 import { env } from "@app/core/env";
 import { getRequestView } from "@app/core/pipeline/requests";
 import { notFound } from "next/navigation";
@@ -14,6 +15,17 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const view = await getRequestView(user.id, id).catch(() => null);
   if (!view) notFound();
+  // Admins see each shown photo's face score and model right under it (the full panel is at the bottom).
+  const review = user.role === "admin" ? await candidateReview(id) : null;
+  const admin = review
+    ? {
+        pictures: review.candidates.length,
+        checkedBy: review.checkedBy,
+        byResult: Object.fromEntries(
+          review.candidates.filter((c) => c.resultId).map((c) => [c.resultId!, { score: c.likenessScore, model: c.modelLabel }]),
+        ),
+      }
+    : undefined;
   return (
     <Container>
       <RequestClient
@@ -21,8 +33,9 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         markDefault={user.visibleMarkDefault}
         credits={user.credits}
         credentials={env().CONTENT_CREDENTIALS === "on"}
+        admin={admin}
       />
-      {user.role === "admin" ? <CandidateReview requestId={id} /> : null}
+      {review ? <CandidateReview data={review} /> : null}
     </Container>
   );
 }

@@ -218,6 +218,13 @@ How it decides:
 
 #### Optional settings while you test
 
+- **Compare models side by side:** add `COMPARE_MODELS` with 2 or 3 model names, for example `nano-banana-2.1@fal,flux-2-pro@fal,flux-3-image@fal`.
+  - Your requests then split their 6 pictures between those models, 2 each, with matching poses.
+  - The admin face check panel shows every picture with its model and face score, plus each model's best score.
+  - Only admins' requests are split.
+  - Cost per picture, roughly: Nano Banana 2.1 6 to 12 cents; FLUX.2 [pro] 12 to 21 cents depending on how many of your photos it reads; FLUX 3 about 10 cents.
+  - `/api/health` lists the models being compared. Remove the setting to go back to `PRIMARY_MODEL` alone.
+
 - `CONTENT_CREDENTIALS=off` leaves Content Credentials out of new pictures. With them on, apps like Instagram and TikTok can label your posts as AI. Pictures made earlier keep theirs, except copies downloaded with the visible mark. It only works with `PRIVATE_TEST_MODE=true`: the consent text and terms promise AI labels, so before a public launch, counsel would need to change those first ([launch checklist](launch-checklist.md#content-credentials)). Nano Banana pictures also carry Google's invisible SynthID watermark, which the app can't remove.
 - `HARMONIZE=model` adds a pass for "Keep me exact" that relights you to match the scene, at the cost of one more image each. Keep me exact pastes in your original pixels, pose and lighting, so it works best with a well-lit photo where you aren't holding a phone.
 - The visible "AI" mark is off unless someone turns it on in Settings or when downloading.

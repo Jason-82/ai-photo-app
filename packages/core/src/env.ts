@@ -169,6 +169,11 @@ const schema = z.object({
   // Image models
   PRIMARY_MODEL: z.string().default("mock"),
   FALLBACK_MODEL: z.string().default(""),
+  /**
+   * Admins only: split each request's pictures across these models (comma-separated catalog keys), to
+   * compare them side by side in the face check panel. Unset: every picture uses PRIMARY_MODEL.
+   */
+  COMPARE_MODELS: z.string().default(""),
   MODEL_CATALOG_FILE: z.string().optional(),
   FAL_KEY: z.string().optional(),
   OPENROUTER_API_KEY: z.string().optional(),

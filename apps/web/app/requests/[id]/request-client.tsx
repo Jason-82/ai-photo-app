@@ -26,18 +26,42 @@ const STAGES: [string, string][] = [
   ["checking", "Making a few more (some didn't pass)"],
   ["finishing", "Adding AI labels"],
 ];
+function AdminScoreLine({ admin, resultId }: { admin: AdminInfo; resultId: string }) {
+  const info = admin.byResult[resultId];
+  const checker = admin.checkedBy.includes("rekognition") ? "Amazon face check" : "simulated face check";
+  return (
+    <p className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">
+      <span className="font-semibold">Admins only:</span>{" "}
+      {info?.score != null ? `face match ${(Math.floor(info.score * 100) / 100).toFixed(2)} (${checker})` : "face match not scored yet"}
+      {info ? ` · ${info.model}` : ""} ·{" "}
+      <a href="#face-check" className="underline">
+        all {admin.pictures} pictures and scores
+      </a>
+    </p>
+  );
+}
+
 const SUGGESTIONS = ["make it sunset", "move everyone closer", "warmer light", "less crowded background", "make me smile more"];
+
+/** Admins only: each shown photo's face score and the model that made it. */
+type AdminInfo = {
+  pictures: number;
+  checkedBy: string[];
+  byResult: Record<string, { score: number | null; model: string }>;
+};
 
 export function RequestClient({
   initial,
   markDefault,
   credits,
   credentials,
+  admin,
 }: {
   initial: View;
   markDefault: boolean;
   credits: number;
   credentials: boolean;
+  admin?: AdminInfo;
 }) {
   const router = useRouter();
   const [view, setView] = useState<View>(initial);
@@ -190,6 +214,7 @@ export function RequestClient({
         // biome-ignore lint/performance/noImgElement: signed private URLs
         <img src={current.previewUrl} alt="You in the generated scene" className="w-full rounded-2xl border border-line" />
       ) : null}
+      {admin && current ? <AdminScoreLine admin={admin} resultId={current.id} /> : null}
       <div className="grid grid-cols-4 gap-2">
         {view.results.map((r) => (
           <button

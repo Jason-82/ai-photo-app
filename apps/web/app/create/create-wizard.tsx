@@ -95,7 +95,11 @@ export function CreateWizard(props: {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [uploads, setUploads] = useState<Upload[]>(props.uploads);
-  const [draft, setDraft] = useState<Draft>(() => defaultDraft(props.initialPreset));
+  // Up to 3 of the user's photos start selected: more references keep their face closer to the real one.
+  const [draft, setDraft] = useState<Draft>(() => ({
+    ...defaultDraft(props.initialPreset),
+    selected: props.uploads.slice(0, 3).map((u) => u.id),
+  }));
   const [uploading, setUploading] = useState(0);
   const [messages, setMessages] = useState<{ tone: "danger" | "ok"; text: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -107,11 +111,12 @@ export function CreateWizard(props: {
       const saved = sessionStorage.getItem(DRAFT_KEY);
       if (saved) {
         const d = JSON.parse(saved) as Draft;
+        const kept = d.selected.filter((id) => props.uploads.some((u) => u.id === id));
         setDraft((cur) => ({
           ...cur,
           ...d,
           presetId: props.initialPreset ?? d.presetId,
-          selected: d.selected.filter((id) => props.uploads.some((u) => u.id === id)),
+          selected: kept.length ? kept : cur.selected,
         }));
       }
     } catch {}
@@ -149,7 +154,8 @@ export function CreateWizard(props: {
         const data = await readJson<{ accepted?: boolean; upload: Upload; message?: string; error?: { message?: string } }>(res);
         if (res.ok && data.accepted) {
           setUploads((u) => [data.upload, ...u]);
-          setDraft((d) => (d.selected.length < 3 ? { ...d, selected: [...d.selected, data.upload.id] } : d));
+          // A new photo is selected first; the oldest selection makes room when 3 are already picked.
+          setDraft((d) => ({ ...d, selected: [data.upload.id, ...d.selected.filter((s) => s !== data.upload.id)].slice(0, 3) }));
           setMessages((m) => [
             ...m,
             {
@@ -234,7 +240,9 @@ export function CreateWizard(props: {
             <h1 id="photos-h" className="text-xl font-semibold">
               Your photos
             </h1>
-            <p className="text-[15px] text-muted">Pick 1 to 3 photos of you. Each one is checked against your selfie.</p>
+            <p className="text-[15px] text-muted">
+              Pick 1 to 3 photos of you; 3 keep your face closest. Each one is checked against your selfie.
+            </p>
           </div>
           <div className="grid grid-cols-3 gap-2">
             {uploads.map((u) => {
