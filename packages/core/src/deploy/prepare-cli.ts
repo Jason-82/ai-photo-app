@@ -18,7 +18,8 @@ const vercelEnv = process.env.VERCEL_ENV;
 const isProductionBuild = vercelEnv ? vercelEnv === "production" : e.NODE_ENV === "production";
 const migrate = isProductionBuild || process.env.MIGRATE_ON_BUILD === "true";
 
-const problems = productionProblems({ ...e, NODE_ENV: "production" });
+const { modelSetupProblems } = await import("../models/catalog");
+const problems = [...productionProblems({ ...e, NODE_ENV: "production" }), ...modelSetupProblems(e)];
 if (problems.length) {
   console.error("\nThis deployment isn't configured yet. Add these in Vercel (Settings, Environment Variables), then redeploy:\n");
   for (const p of problems) console.error(`  - ${p}`);
@@ -26,7 +27,11 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(`[deploy] settings look complete (jobs: ${e.JOB_RUNNER}, storage: ${e.STORAGE_DRIVER}, email: ${e.EMAIL_DRIVER})`);
-if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) {
+if (e.PRIVATE_TEST_MODE) {
+  console.warn(
+    `[deploy] PRIVATE TEST MODE: image model ${e.PRIMARY_MODEL}, and only ADMIN_EMAILS can sign in (the identity checks may still be mocks).`,
+  );
+} else if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) {
   console.warn(
     "[deploy] DEMO MODE: mock providers, placeholder images and free checkout credits. Keep this deployment private (Deployment Protection: All Deployments).",
   );

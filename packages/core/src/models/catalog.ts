@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { env, rootPath } from "../env";
-import type { ModelSpec } from "./types";
+import { type Env, env, rootPath } from "../env";
+import type { DriverName, ModelSpec } from "./types";
 
 /**
  * Candidate image models from the spec. Ids, request fields and prices were
@@ -10,10 +10,14 @@ import type { ModelSpec } from "./types";
  * (MODEL_CATALOG_FILE) without touching the pipeline.
  *
  * Prices are per output image at each resolution, plus per input image where
- * the provider charges for references. Aggregators (fal, OpenRouter) are for
- * the bake-off; production should call the winner's provider directly.
+ * the provider charges for references. The fal entries ("@fal") all run on
+ * one FAL_KEY, which is how this deployment is set up. fal's prices differ
+ * from buying direct: Nano Banana 2.1 at 2K is $0.0593 on fal against $0.0504
+ * from Google. fal entries were re-checked against fal's docs on Nov 30, 2026.
  */
 const NB = { "1K": 0.0336, "2K": 0.0504, "4K": 0.113 };
+/** fal's billed price for Nano Banana 2.1 (token-billed; measured by fal on Oct 7, 2026). */
+const NB_FAL = { "1K": 0.0396, "2K": 0.0593, "4K": 0.1335 };
 const FLUX = { "1K": 0.048, "2K": 0.1, "4K": 0.607 };
 
 export const DEFAULT_CATALOG: ModelSpec[] = [
@@ -55,9 +59,14 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
     supportsMask: false,
     maxPerCall: 4,
     resolutions: ["1K", "2K", "4K"],
-    pricing: { perImage: NB },
+    pricing: { perImage: NB_FAL, perInputImage: 0.002 },
     sizeStyle: "resolution_aspect",
+    // 1 is the strictest, 6 the loosest, fal's default "4". The app runs its own moderation too;
+    // tighten to "2" if needed, loosen if ordinary swimwear scenes get blocked.
+    extraBody: { safety_tolerance: "3" },
     status: "docs-checked",
+    notes:
+      "Recommended primary: the strongest published likeness evidence (Google's single-character consistency tests). Takes data URIs. No mask: in Keep me exact the frame is regenerated and the person pasted back. thinking_level left at 'medium' (billed like 'minimal').",
   },
   {
     key: "gpt-image-2.6-sunburst",
@@ -116,7 +125,11 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
     resolutions: ["1K", "2K", "4K"],
     pricing: { perImage: FLUX },
     sizeStyle: "resolution_aspect",
+    // fal's enum is lower case: 768sq, 1k, 1.5k, 2k, 4k.
+    resolutionValues: { "1K": "1k", "2K": "2k", "4K": "4k" },
+    omitFields: ["seed", "num_images"],
     status: "docs-checked",
+    notes: "Flat $0.10 at 2K whatever the number of references. Confirm with one call: fal's FLUX 3 landing page still leads with video.",
   },
   {
     key: "seedream-5.5",
@@ -146,8 +159,69 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
     resolutions: ["1K", "2K"],
     pricing: { perImage: { "1K": 0.03, "2K": 0.0405 }, perInputImage: 0.012 },
     sizeStyle: "image_size_wh",
+    // "Total pixels must be between 921600 and 4624220".
+    sizeLimits: { minPixels: 921_600, maxPixels: 4_624_220 },
     status: "docs-checked",
-    notes: "fal charges more than BytePlus direct ($0.012 per input image per output).",
+    notes:
+      "Recommended fallback: works with the driver as is at every app size. fal charges more than BytePlus direct ($0.012 per input image per output).",
+  },
+  {
+    key: "gpt-image-2.6-flare@fal",
+    label: "GPT Image 2.6 Flare (fal)",
+    maker: "OpenAI",
+    driver: "fal",
+    providerModel: "openai/gpt-image-2.6/flare/edit",
+    maxInputImages: 16,
+    supportsMask: false,
+    maxPerCall: 10,
+    resolutions: ["1K", "2K"],
+    pricing: { perImage: { "1K": 0.045, "2K": 0.09 }, perInputImage: 0.01 },
+    sizeStyle: "image_size_wh",
+    sizeLimits: { multipleOf: 16, minPixels: 655_360, maxPixels: 8_294_400, maxSide: 3840 },
+    // fal defaults both to "high"; medium quality and low reasoning suit background swaps and keep latency down.
+    extraBody: { quality: "medium", reasoning_effort: "low", background: "opaque" },
+    omitFields: ["seed"],
+    status: "docs-checked",
+    notes:
+      "Token-billed planning prices. A different maker from the primary on the same FAL_KEY. Has mask_url (not sent yet), which would suit Keep me exact once the canvas is 16-px aligned.",
+  },
+  {
+    key: "gpt-image-2.6-sunburst@fal",
+    label: "GPT Image 2.6 Sunburst (fal)",
+    maker: "OpenAI",
+    driver: "fal",
+    providerModel: "openai/gpt-image-2.6/sunburst/edit",
+    maxInputImages: 16,
+    supportsMask: false,
+    maxPerCall: 10,
+    resolutions: ["1K", "2K"],
+    pricing: { perImage: { "1K": 0.045, "2K": 0.09 }, perInputImage: 0.01 },
+    sizeStyle: "image_size_wh",
+    sizeLimits: { multipleOf: 16, minPixels: 655_360, maxPixels: 8_294_400, maxSide: 3840 },
+    extraBody: { quality: "medium", reasoning_effort: "low", background: "opaque" },
+    omitFields: ["seed"],
+    status: "docs-checked",
+    notes: "Same schema and rates as Flare; slower, for more detail. Try it if Flare's likeness falls short.",
+  },
+  {
+    key: "kling-image-4@fal",
+    label: "Kling Image 4.0 (fal)",
+    maker: "Kling AI",
+    driver: "fal",
+    providerModel: "kling/v4/image-to-image",
+    maxInputImages: 10,
+    supportsMask: false,
+    maxPerCall: 9,
+    resolutions: ["2K", "4K"],
+    pricing: { perImage: { "1K": 0.063, "2K": 0.063, "4K": 0.094 }, perInputImage: 0.003 },
+    sizeStyle: "resolution_aspect",
+    // No 1K and no 4:5: ask for 2K and 3:4, and the pipeline crops.
+    resolutionValues: { "1K": "2K" },
+    aspectFallback: { "4:5": "3:4" },
+    omitFields: ["seed", "output_format"],
+    status: "docs-checked",
+    notes:
+      "Released Nov 17, 2026; strong on natural skin and lighting by fal's account, no independent ranking yet. Best for Reimagine: the 3:4 crop shifts Keep me exact's paste-back. No safety setting.",
   },
   {
     key: "mai-image-2.7@fal",
@@ -159,10 +233,14 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
     supportsMask: false,
     maxPerCall: 1,
     resolutions: ["1K", "2K"],
-    pricing: { perImage: { "1K": 0.035, "2K": 0.035 } },
-    sizeStyle: "none",
+    pricing: { perImage: { "1K": 0.035, "2K": 0.111 }, perInputImage: 0.008 },
+    sizeStyle: "image_size_wh",
+    // "Each side must be at least 768 pixels and the total pixel count at most 4,194,304".
+    sizeLimits: { minSide: 768, maxPixels: 4_194_304, multipleOf: 16 },
+    omitFields: ["seed", "num_images"],
     status: "docs-checked",
-    notes: "Preview. Direct access is Microsoft Foundry (/mai/v1/images/edits, up to 5 images, no n parameter).",
+    notes:
+      "Preview. #1 on a third-party general editing board (Nov 2026), not a likeness test. 2K price inferred from token rates (~$0.139 at 1:1). fal's landing page says up to two references.",
   },
   {
     key: "mai-image-2.7-flash@fal",
@@ -173,9 +251,11 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
     maxInputImages: 5,
     supportsMask: false,
     maxPerCall: 1,
-    resolutions: ["1K"],
-    pricing: { perImage: { "1K": 0.01 } },
-    sizeStyle: "none",
+    resolutions: ["1K", "2K"],
+    pricing: { perImage: { "1K": 0.0103, "2K": 0.033 }, perInputImage: 0.003 },
+    sizeStyle: "image_size_wh",
+    sizeLimits: { minSide: 768, maxPixels: 4_194_304, multipleOf: 16 },
+    omitFields: ["seed", "num_images"],
     status: "docs-checked",
     notes: "Preview. For cheap drafts in the draft-then-render pattern.",
   },
@@ -228,4 +308,37 @@ export function primaryModel(): ModelSpec {
 export function fallbackModel(): ModelSpec | undefined {
   const k = env().FALLBACK_MODEL;
   return k ? getModel(k) : undefined;
+}
+
+const KEY_FOR: Record<DriverName, keyof Env | undefined> = {
+  mock: undefined,
+  fal: "FAL_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  gemini: "GEMINI_API_KEY",
+  openai: "OPENAI_API_KEY",
+  byteplus: "BYTEPLUS_API_KEY",
+  xai: "XAI_API_KEY",
+};
+
+/**
+ * Model settings that would fail on the first photo: an unknown model key, or
+ * a missing key for its provider. Checked by the deploy step and /api/health.
+ */
+export function modelSetupProblems(e: Env = env()): string[] {
+  const problems: string[] = [];
+  for (const [name, key] of [
+    ["PRIMARY_MODEL", e.PRIMARY_MODEL],
+    ["FALLBACK_MODEL", e.FALLBACK_MODEL],
+  ] as const) {
+    if (!key) continue;
+    const spec = catalog().find((x) => x.key === key);
+    if (!spec) {
+      problems.push(`${name}=${key} isn't a model the app knows (check the spelling; the list is in packages/core/src/models/catalog.ts)`);
+      continue;
+    }
+    const needed = KEY_FOR[spec.driver];
+    if (needed && !e[needed]) problems.push(`${name}=${key} needs ${needed}`);
+  }
+  if (e.CUTOUT_DRIVER === "fal" && !e.FAL_KEY) problems.push("CUTOUT_DRIVER=fal needs FAL_KEY");
+  return problems;
 }

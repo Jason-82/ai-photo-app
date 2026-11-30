@@ -10,6 +10,7 @@ export async function GET() {
   const body: {
     ok: boolean;
     demo?: boolean;
+    privateTest?: boolean;
     problems: string[];
     database?: "ok" | "unreachable";
     imageLibraries?: "ok" | "failed";
@@ -17,8 +18,14 @@ export async function GET() {
   try {
     const e = readEnv();
     // Demo mode: mock providers (placeholder images, no real identity checks).
-    if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) body.demo = true;
+    // Private test: a real image model with mock checks, for ADMIN_EMAILS only.
+    if (e.PRIVATE_TEST_MODE) body.privateTest = true;
+    else if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) body.demo = true;
     body.problems = e.NODE_ENV === "production" ? productionProblems(e) : [];
+    if (!body.problems.length) {
+      const { modelSetupProblems } = await import("@app/core/models/catalog");
+      body.problems.push(...modelSetupProblems(e));
+    }
     if (!body.problems.length) {
       const { getPool } = await import("@app/core/db/client");
       try {

@@ -58,9 +58,15 @@ export async function fetchImage(provider: string, urlOrData: string, signal?: A
 
 export const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
+    // An abort that already happened never fires the event, so check first.
+    if (signal?.aborted) return reject(signal.reason ?? new Error("aborted"));
+    const onAbort = () => {
       clearTimeout(t);
-      reject(signal.reason ?? new Error("aborted"));
-    });
+      reject(signal?.reason ?? new Error("aborted"));
+    };
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });

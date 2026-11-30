@@ -1,7 +1,7 @@
 import "server-only";
 import { env } from "@app/core/env";
 import { isUserError } from "@app/core/errors";
-import { getUser, type User } from "@app/core/users";
+import { getUser, mayUseApp, PRIVATE_TEST_MESSAGE, type User } from "@app/core/users";
 import { type NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { auth } from "./auth";
@@ -62,6 +62,7 @@ export async function apiUser(req: NextRequest, opts: { allowOnboarding?: boolea
   const session = await auth.api.getSession({ headers: req.headers });
   if (!session) throw new ApiError(401, "unauthorized", "Please sign in.");
   const user = await getUser(session.user.id);
+  if (!mayUseApp(user.email)) throw new ApiError(403, "private_test", PRIVATE_TEST_MESSAGE);
   if (user.status === "suspended" || user.status === "banned") throw new ApiError(403, "suspended", "Your account is suspended.");
   if (user.status === "deleting") throw new ApiError(403, "deleting", "This account is being deleted.");
   if (!opts.allowOnboarding && user.status !== "active") throw new ApiError(409, "onboarding_incomplete", "Finish signing up first.");

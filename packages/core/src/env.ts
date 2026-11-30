@@ -88,6 +88,12 @@ const schema = z.object({
   VERCEL: z.string().optional(),
   /** Demos only: run with mock providers in production. */
   ALLOW_MOCK_DRIVERS_IN_PRODUCTION: bool.default(false),
+  /**
+   * Private testing: a real image model while the identity and safety checks
+   * (or payments) are still mocks. Only the people in ADMIN_EMAILS can sign in
+   * or use the app, because mock checks can't stop pictures of someone else.
+   */
+  PRIVATE_TEST_MODE: bool.default(false),
   APP_ROOT_DIR: z.string().default(process.cwd()),
   APP_NAME: z.string().default("Elsewhere"),
   APP_URL: z
@@ -314,11 +320,14 @@ export function productionProblems(e: Env): string[] {
   // Demos may use mocks, but never mock identity and safety checks (or free credits) next to a real image
   // model: the selfie and face checks are what stop people making realistic images of someone else.
   const realImageModel = e.PRIMARY_MODEL !== "mock" || (e.FALLBACK_MODEL !== "" && e.FALLBACK_MODEL !== "mock");
-  // Demo mode covers all-mock setups only. Once a real image model is set, every production check applies again.
-  const demo = e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION && !realImageModel;
-  if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION && realImageModel)
+  // Demo mode covers all-mock setups only. Private test mode also allows a real image model, for ADMIN_EMAILS only.
+  // Otherwise, once a real image model is set, every production check applies again.
+  const demo = e.PRIVATE_TEST_MODE || (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION && !realImageModel);
+  if (e.PRIVATE_TEST_MODE && !e.ADMIN_EMAILS.length)
+    problems.push("PRIVATE_TEST_MODE needs ADMIN_EMAILS: only those people can sign in and use the app");
+  if (!e.PRIVATE_TEST_MODE && e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION && realImageModel)
     problems.push(
-      "ALLOW_MOCK_DRIVERS_IN_PRODUCTION is for all-mock demos: remove it (and C2PA_DEV_CERTS) now that a real image model is set",
+      "ALLOW_MOCK_DRIVERS_IN_PRODUCTION is for all-mock demos. To try a real image model with only ADMIN_EMAILS able to sign in, set PRIVATE_TEST_MODE=true; otherwise remove it (and C2PA_DEV_CERTS)",
     );
   if (!demo) {
     for (const [name, value] of [
