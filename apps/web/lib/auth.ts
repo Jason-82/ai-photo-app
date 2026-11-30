@@ -4,9 +4,10 @@ import { authAccounts, authSessions, authVerifications, users } from "@app/core/
 import { getEmail, templates } from "@app/core/email";
 import { env } from "@app/core/env";
 import { rateLimit } from "@app/core/rate-limit";
-import { isAdminEmail } from "@app/core/users";
+import { isAdminEmail, mayUseApp, PRIVATE_TEST_MESSAGE } from "@app/core/users";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
@@ -64,7 +65,9 @@ export const auth = betterAuth({
     magicLink({
       expiresIn: 15 * 60,
       sendMagicLink: async ({ email, url }) => {
-        if (!(await rateLimit(`magic:${email.toLowerCase()}`, 5, 3600))) throw new Error("Too many sign-in emails. Try again later.");
+        if (!mayUseApp(email)) throw new APIError("FORBIDDEN", { message: PRIVATE_TEST_MESSAGE });
+        if (!(await rateLimit(`magic:${email.toLowerCase()}`, 5, 3600)))
+          throw new APIError("TOO_MANY_REQUESTS", { message: "Too many sign-in emails. Try again later." });
         await getEmail().send({ to: email, ...templates.magicLink(url) });
       },
     }),
@@ -73,6 +76,8 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
+        // Private test mode: nobody outside ADMIN_EMAILS gets an account, whichever way they sign in.
+        before: async (user) => (mayUseApp(user.email) ? undefined : false),
         after: async (user) => {
           if (isAdminEmail(user.email)) await getDb().update(users).set({ role: "admin" }).where(eq(users.id, user.id));
         },

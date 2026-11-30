@@ -87,3 +87,10 @@ export function isAdminEmail(email: string): boolean {
     .ADMIN_EMAILS.map((e) => e.toLowerCase())
     .includes(email.toLowerCase());
 }
+
+export const PRIVATE_TEST_MESSAGE = "This app is in private testing. Only invited accounts can sign in.";
+
+/** In private test mode (PRIVATE_TEST_MODE=true) only the people in ADMIN_EMAILS may sign in and use the app. */
+export function mayUseApp(email: string): boolean {
+  return !env().PRIVATE_TEST_MODE || isAdminEmail(email);
+}

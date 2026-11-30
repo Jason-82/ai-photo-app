@@ -293,6 +293,22 @@ describe("migrations", () => {
   });
 });
 
+describe("private test mode", () => {
+  it("lets only the people in ADMIN_EMAILS use the app", async () => {
+    const { mayUseApp } = await import("../src/users");
+    const saved = { PRIVATE_TEST_MODE: process.env.PRIVATE_TEST_MODE, ADMIN_EMAILS: process.env.ADMIN_EMAILS };
+    try {
+      setEnv({ PRIVATE_TEST_MODE: "true", ADMIN_EMAILS: "Owner@Example.org" });
+      expect(mayUseApp("owner@example.org")).toBe(true);
+      expect(mayUseApp("stranger@example.org")).toBe(false);
+      setEnv({ PRIVATE_TEST_MODE: undefined });
+      expect(mayUseApp("stranger@example.org")).toBe(true);
+    } finally {
+      setEnv(saved);
+    }
+  });
+});
+
 describe("processors named in the consent text", () => {
   it("names the company behind an S3-compatible endpoint", async () => {
     const { s3ProviderName } = await import("../src/storage/provider-name");
@@ -435,6 +451,29 @@ describe("production readiness on Vercel", () => {
     expect(problems).toMatch(/PAYMENTS_DRIVER=mock is not allowed/);
     expect(problems).toMatch(/C2PA_DEV_CERTS=true is for demos/);
     expect(problems).not.toMatch(/FACE_DRIVER=mock/);
+  });
+
+  it("allows a real image model with mock checks only in private test mode, for ADMIN_EMAILS", () => {
+    const base = {
+      ALLOW_MOCK_DRIVERS_IN_PRODUCTION: "true",
+      C2PA_DEV_CERTS: "true",
+      PRIMARY_MODEL: "nano-banana-2.1@fal",
+      FAL_KEY: "fal-test",
+      BETTER_AUTH_SECRET: "x".repeat(40),
+      DATABASE_URL: "postgres://postgres.abc:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres",
+      STORAGE_DRIVER: "supabase",
+      SUPABASE_URL: "https://abc.supabase.co",
+      SUPABASE_SECRET_KEY: "sb_secret_x",
+      EMAIL_DRIVER: "resend",
+      RESEND_API_KEY: "re_x",
+      EMAIL_FROM: "onboarding@resend.dev",
+      CRON_SECRET: "c".repeat(32),
+    };
+    expect(productionProblems(asVercel({ ...base, PRIVATE_TEST_MODE: "true", ADMIN_EMAILS: "owner@example.org" }))).toEqual([]);
+    expect(productionProblems(asVercel({ ...base, PRIVATE_TEST_MODE: "true", ADMIN_EMAILS: "" })).join("\n")).toMatch(
+      /PRIVATE_TEST_MODE needs ADMIN_EMAILS/,
+    );
+    expect(productionProblems(asVercel(base)).join("\n")).toMatch(/set PRIVATE_TEST_MODE=true/);
   });
 
   it("asks who stores the files when the S3 endpoint isn't a known provider", () => {
