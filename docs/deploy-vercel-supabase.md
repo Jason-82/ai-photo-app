@@ -173,16 +173,28 @@ Upload fresh photos after switching: photos uploaded in demo mode were cut out b
 Without this, private test mode passes every picture, however little it looks like you. The real check scores every picture against your photos and holds back the ones under your pass mark.
 
 0. **Merge the update first.** The face check came in an update that also changes the database. Merge its pull request into `main` and let the production deployment finish: that deployment updates the database. Until then, the update's preview link fails ("column likeness_threshold does not exist"), because previews share the production database without updating it.
-1. **Make an AWS user for this app.** In the AWS console, open IAM, then Users, then Create user. Name it after the app, for example `elsewhere-face-check`. It doesn't need console access.
-2. **Give it only the face check permissions.** Open the user, then Add permissions, Create inline policy, JSON, and paste:
+1. **Make an AWS user for this app.** Sign in at [console.aws.amazon.com](https://console.aws.amazon.com), type `IAM` in the search bar at the top and open it. In the left menu choose **Users**, then **Create user**.
+   - **User name:** something like `elsewhere-face-check`.
+   - Leave **Provide user access to the AWS Management Console** unticked: the app only needs a key. Click **Next**.
+2. **Give it the face check permission.** On **Set permissions**:
+   - Choose **Attach policies directly**.
+   - In the search box under **Permissions policies**, type `AmazonRekognitionReadOnlyAccess` and tick it. It's AWS's own policy for reading Rekognition results, comparing and checking faces, and it can't touch anything else in your account.
+   - Leave **Set permissions boundary** as it is. Click **Next**, then **Create user**.
+
+   Stricter, optional: instead of that policy, allow only the four calls the app makes. Open the user, then **Permissions**, **Add permissions**, **Create inline policy**, switch the editor to **JSON**, replace what's there with this, click **Next**, name it `face-check`, and click **Create policy**:
 
    ```json
    {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["rekognition:CompareFaces", "rekognition:DetectFaces", "rekognition:DetectModerationLabels", "rekognition:RecognizeCelebrities"], "Resource": "*"}]}
    ```
 
-   The user from your other project works too if it has these four actions. A separate user per app is safer: you can switch one off without breaking the other.
-3. **Make an access key.** On the user's Security credentials tab, choose Create access key, then "Application running outside AWS". Copy both values now; AWS shows the secret only once.
-4. **Add these in Vercel** (Settings, Environment Variables, Production), and delete `CANDIDATES_PER_BATCH` if you set it to 4 earlier:
+   The user from your other project works too if it has these permissions. A separate user per app is safer: you can switch one off without breaking the other. If a permission is ever missing, the first request stops before any picture is paid for, and the admin face check panel says "Amazon Rekognition refused this app's AWS keys"; add the inline policy above.
+3. **Make an access key.**
+   - Back on **Users**, click the new user's name, then the **Security credentials** tab.
+   - Under **Access keys**, click **Create access key**.
+   - Choose **Application running outside AWS**. If a checkbox asks you to confirm, tick it. Click **Next**.
+   - The description is optional (for example `Vercel`). Click **Create access key**.
+   - Copy the **Access key** (it starts with `AKIA`) and the **Secret access key** (click **Show**), or click **Download .csv file**. AWS shows the secret only once.
+4. **Add these in Vercel.** Open your project, then **Settings**, then **Environment Variables**. Add each one with **Production** ticked, then **Save**. Turn on **Sensitive** for the secret key. Delete `CANDIDATES_PER_BATCH` if you set it to 4 earlier.
 
    ```
    FACE_DRIVER=rekognition
@@ -191,6 +203,7 @@ Without this, private test mode passes every picture, however little it looks li
    AWS_REGION=us-east-1
    ```
 
+   If Vercel says `AWS_REGION` is a reserved name, skip it: the app uses us-east-1 anyway.
 5. **Redeploy, then upload your photos again.** `/api/health` then shows `"faceChecks": "rekognition"`. Photos uploaded before were checked by the stand-in, which didn't blur other people in them; new uploads get the real check. If AWS refuses the keys, uploads say "Our face check isn't working right now" and requests fail before any image is paid for. The Vercel function logs and the admin face check panel say "Amazon Rekognition refused this app's AWS keys", with what to check.
 
 How it decides:
