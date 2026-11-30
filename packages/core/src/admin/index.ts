@@ -270,14 +270,14 @@ export async function candidateReview(requestId: string) {
       .from(candidates)
       .where(eq(candidates.requestId, requestId))
       .orderBy(candidates.batch, candidates.idx),
-    db.select({ candidateId: results.candidateId }).from(results).where(eq(results.requestId, requestId)),
+    db.select({ candidateId: results.candidateId, id: results.id }).from(results).where(eq(results.requestId, requestId)),
     // Which face service actually scored this request (the setting may have changed since).
     db
       .selectDistinct({ provider: modelCalls.provider })
       .from(modelCalls)
       .where(and(eq(modelCalls.requestId, requestId), eq(modelCalls.operation, "compare_faces"))),
   ]);
-  const shown = new Set(delivered.map((d) => d.candidateId));
+  const shown = new Map(delivered.map((d) => [d.candidateId, d.id]));
   return {
     request: { ...req, modelLabel: modelLabel(req.model) },
     passMark: req.likenessThreshold ?? defaultPassMark(),
@@ -286,6 +286,7 @@ export async function candidateReview(requestId: string) {
       ...c,
       modelLabel: modelLabel(c.model),
       delivered: shown.has(c.id),
+      resultId: shown.get(c.id) ?? null,
       imageAvailable: Boolean(imageKey && !imagesPurgedAt),
       purged: Boolean(imagesPurgedAt),
     })),

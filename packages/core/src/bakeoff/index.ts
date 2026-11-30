@@ -227,7 +227,7 @@ async function runCell(runId: string, cell: Cell, resolution: "1K" | "2K" | "4K"
     lighting: preset.lighting,
     cameraStyle: preset.cameraStyle,
     pose: defaultPose(cell.mode, cell.scene.companions),
-    placement: "centered in the frame",
+    placement: "framed naturally (off-center is fine)",
     tags: preset.tags,
     source: "preset" as const,
   };

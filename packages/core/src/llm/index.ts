@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { defaultPose } from "../content/prompt-template";
 import { CATEGORY_MESSAGES } from "../content/rules";
 import type { CompanionSettings, JudgeVerdict, RequestMode, SceneTag } from "../db/schema";
 import { env } from "../env";
@@ -259,8 +260,8 @@ class MockLlm implements Llm {
       time_of_day: time,
       lighting: base?.lighting ?? (time === "night" ? "warm ambient light" : "natural daylight"),
       camera_style: base?.cameraStyle ?? "35mm travel photo",
-      pose: input.mode === "exact" ? "as in the photo" : "a relaxed, natural pose",
-      placement: "centered in the frame",
+      pose: defaultPose(input.mode, input.companions),
+      placement: "framed naturally (off-center is fine)",
       scene_tags: [...tags],
       removed_names: [],
     };

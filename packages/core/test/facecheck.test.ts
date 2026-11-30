@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { RekognitionClient } from "@aws-sdk/client-rekognition";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
@@ -9,17 +10,18 @@ import { MockFaceService } from "../src/checks/mock";
 import { RekognitionAccessError, RekognitionFaceService } from "../src/checks/rekognition";
 import type { FaceService } from "../src/checks/types";
 import { bestOfComparisons } from "../src/content/policy";
-import { buildPrompt } from "../src/content/prompt-template";
+import { buildPrompt, momentFor } from "../src/content/prompt-template";
 import { balance } from "../src/credits/ledger";
 import { closeDb, getDb } from "../src/db/client";
-import { type CompanionSettings, requests, results } from "../src/db/schema";
-import { type Env, productionProblems, readEnv } from "../src/env";
+import { type CompanionSettings, requests, results, users } from "../src/db/schema";
+import { type Env, productionProblems, readEnv, rootPath } from "../src/env";
 import { addVisibleMark, visibleMarkSvg } from "../src/images/mark";
 import { readLabel } from "../src/labeler/c2pa";
+import { getModel, modelSetupProblems, resetCatalogForTests } from "../src/models/catalog";
 import { downloadResult } from "../src/pipeline/deliver";
 import { assertFaceChecksAllowed, cropAroundFace, resetFaceCheckAccessForTests, verifiedPhotoReferences } from "../src/pipeline/likeness";
 import { createRequest } from "../src/pipeline/requests";
-import { runRequest, sceneFromPreset } from "../src/pipeline/run";
+import { generateRequestFor, runRequest, sceneFromPreset } from "../src/pipeline/run";
 import { scoreCandidate } from "../src/pipeline/score";
 import { clampPassMark, defaultPassMark, pipelineSettings } from "../src/pipeline/settings";
 import { processUpload, runCutout } from "../src/pipeline/uploads";
@@ -290,19 +292,97 @@ describe("face match pass mark", () => {
     const review = await candidateReview(req.id);
     expect(review?.candidates.filter((c) => c.delivered).length).toBe(shown.length);
     expect(review?.candidates.every((c) => c.imageAvailable)).toBe(true);
+    // Each shown picture points at its result, which is how the score line under the photo finds it.
+    const ids = new Set(shown.map((r) => r.id));
+    for (const c of review?.candidates ?? []) expect(c.delivered ? ids.has(c.resultId!) : c.resultId === null).toBe(true);
   });
 });
 
 describe("prompts that keep the person's face", () => {
-  it("asks for their own expression, the exact face, and a waist-up framing", () => {
+  it("asks for a soft smile, the exact face, and a waist-up framing", () => {
     const companions: CompanionSettings = { ...alone, count: 2, ages: "20s to 30s", mood: "smiling" };
     const scene = { ...sceneFromPreset(TOKYO, { mode: "reimagine", companions }), tags: [] };
     const prompt = buildPrompt({ kind: "generate", mode: "reimagine", scene, outfit: "keep", companions, aspect: "4:5", resolution: "2K" });
-    expect(prompt).toMatch(/Person: standing naturally and relaxed, with the same kind of expression as in the reference photos/);
-    expect(prompt).not.toMatch(/Person:[^\n]*\bsmiling\b/);
+    expect(prompt).toMatch(/Person: relaxed and natural, part of the group, with a soft, natural smile \(no wide, toothy grin/);
+    expect(prompt).not.toMatch(/Person:[^\n]*\b(smiling|standing)\b/);
     expect(prompt).toMatch(/keep their exact face shape and proportions/);
     expect(prompt).toMatch(/Don't make their face rounder, slimmer, younger, smoother or more symmetrical/);
     expect(prompt).toMatch(/Framing: unless the scene says otherwise, a medium shot from about the waist up/);
+  });
+
+  it("gives each picture its own candid moment, face toward the camera, without props a scene may lack", () => {
+    const group: CompanionSettings = { ...alone, count: 2, mood: "smiling", placement: "beside" };
+    const moments = Array.from({ length: 6 }, (_, i) => momentFor(group, i));
+    const solo = Array.from({ length: 6 }, (_, i) => momentFor(alone, i));
+    expect(new Set(moments).size).toBe(6);
+    expect(new Set(solo).size).toBe(6);
+    expect(momentFor(group, 6)).toBe(moments[0]);
+    for (const m of [...moments, ...solo]) {
+      expect(m).toMatch(/face toward the camera, clearly visible and in focus, with a soft, natural smile$/);
+      // Laughs, glances and turned heads cost likeness; streets, benches and walls aren't in every scene.
+      expect(m).not.toMatch(/laugh|smiling|grin|glanc|off camera|pointing|street|bench|wall|walking|mid-stride/);
+    }
+    expect(moments.some((m) => m?.includes("the companions"))).toBe(true);
+  });
+
+  it("fits the moment to the companions: one, in the background, or busy with an activity", () => {
+    const one = Array.from({ length: 6 }, (_, i) => momentFor({ ...alone, count: 1, mood: "relaxed", placement: "beside" }, i));
+    for (const m of one) expect(m).not.toMatch(/companions/);
+    expect(one.some((m) => m?.includes("the companion"))).toBe(true);
+    const back = momentFor({ ...alone, count: 3, mood: "smiling", placement: "background" }, 0);
+    expect(back).toBe(momentFor(alone, 0));
+    for (const mood of ["toasting", "walking", "playing volleyball"])
+      expect(momentFor({ ...alone, count: 2, mood, placement: "beside" }, 0)).toBeNull();
+  });
+
+  it("adds the moment to new pictures only, not to Keep me exact, refinements or a scene Claude wrote", () => {
+    const companions: CompanionSettings = { ...alone, count: 2, mood: "smiling", placement: "beside" };
+    const req = { kind: "generate", mode: "reimagine", aspect: "4:5", resolution: "2K", companions } as Parameters<
+      typeof generateRequestFor
+    >[0];
+    const signal = new AbortController().signal;
+    const scene = (source: "preset" | "mock" | "llm") => ({ ...sceneFromPreset(TOKYO, req), tags: [], source });
+    const prompt = (r: typeof req, p: object) => generateRequestFor(r, { refs: [], prompt: "P", ...p } as never, 1, signal, 2).prompt;
+    expect(prompt(req, { scene: scene("preset") })).toBe(`P\n${momentFor(companions, 2)}`);
+    expect(prompt(req, { scene: scene("mock") })).toBe(`P\n${momentFor(companions, 2)}`);
+    expect(prompt(req, { scene: scene("llm") })).toBe("P");
+    const exact = { cutout: Buffer.alloc(1), rect: {}, canvas: {}, base: Buffer.alloc(1), mask: Buffer.alloc(1) };
+    expect(prompt({ ...req, mode: "exact" }, { scene: scene("preset"), exact })).toBe("P");
+    expect(prompt({ ...req, kind: "refine" }, { scene: scene("preset"), refineBase: Buffer.alloc(1) })).toBe("P");
+  });
+});
+
+describe("comparing models (COMPARE_MODELS)", () => {
+  it("splits an admin's pictures between the models in turn, and leaves everyone else on one model", async () => {
+    mkdirSync(rootPath(".data"), { recursive: true });
+    writeFileSync(rootPath(".data/test-catalog.json"), JSON.stringify([{ ...getModel("mock"), key: "mock-b", label: "Second mock" }]));
+    setEnv({ MODEL_CATALOG_FILE: ".data/test-catalog.json", COMPARE_MODELS: "mock, mock-b" });
+    resetCatalogForTests();
+    try {
+      const admin = await newRequest();
+      await getDb().update(users).set({ role: "admin" }).where(eq(users.id, admin.user.id));
+      await runRequest(admin.req.id);
+      const review = await candidateReview(admin.req.id);
+      const first = review!.candidates.filter((c) => c.batch === 1);
+      expect(first.map((c) => c.model)).toEqual(["mock", "mock-b", "mock", "mock-b", "mock", "mock-b"]);
+      expect(first.find((c) => c.model === "mock-b")?.modelLabel).toBe("Second mock");
+
+      const other = await newRequest();
+      await runRequest(other.req.id);
+      const plain = await candidateReview(other.req.id);
+      expect(new Set(plain!.candidates.map((c) => c.model))).toEqual(new Set(["mock"]));
+    } finally {
+      setEnv({ MODEL_CATALOG_FILE: undefined, COMPARE_MODELS: undefined });
+      resetCatalogForTests();
+    }
+  });
+
+  it("names a compared model the app doesn't know, or one missing its key, before deploying", () => {
+    const e = { ...readEnv(), COMPARE_MODELS: "nano-banana-2.1@fal, flux-9@fal", FAL_KEY: undefined };
+    const problems = modelSetupProblems(e).join("\n");
+    expect(problems).toMatch(/COMPARE_MODELS has flux-9@fal, which isn't a model the app knows/);
+    expect(problems).toMatch(/COMPARE_MODELS has nano-banana-2.1@fal, which needs FAL_KEY/);
+    expect(modelSetupProblems({ ...e, COMPARE_MODELS: "flux-2-pro@fal", FAL_KEY: "k" })).toEqual([]);
   });
 });
 

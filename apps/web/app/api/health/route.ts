@@ -13,6 +13,7 @@ export async function GET() {
     privateTest?: boolean;
     imageModel?: string;
     fallbackModel?: string;
+    compareModels?: string[];
     faceChecks?: string;
     problems: string[];
     database?: "ok" | "unreachable";
@@ -27,6 +28,10 @@ export async function GET() {
     // Which image model and face check this deployment uses (names only), to confirm a settings change took.
     body.imageModel = e.PRIMARY_MODEL;
     if (e.FALLBACK_MODEL) body.fallbackModel = e.FALLBACK_MODEL;
+    const compare = e.COMPARE_MODELS.split(",")
+      .map((k) => k.trim())
+      .filter(Boolean);
+    if (compare.length) body.compareModels = compare;
     body.faceChecks = e.FACE_DRIVER;
     body.problems = e.NODE_ENV === "production" ? productionProblems(e) : [];
     if (!body.problems.length) {

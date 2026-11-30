@@ -1,4 +1,4 @@
-import { candidateReview } from "@app/core/admin";
+import type { candidateReview } from "@app/core/admin";
 import { Badge, Card } from "@/components/ui";
 
 const REASONS: Record<string, string> = {
@@ -31,12 +31,14 @@ function checkedByText(providers: string[]): string {
  * face score and model. For choosing a pass mark by eye and seeing which
  * model ran. Pictures are deleted 24 hours after the request.
  */
-export async function CandidateReview({ requestId }: { requestId: string }) {
-  const data = await candidateReview(requestId);
-  if (!data) return null;
+export function CandidateReview({ data }: { data: NonNullable<Awaited<ReturnType<typeof candidateReview>>> }) {
   const firstLine = data.request.error?.split("\n")[0];
+  // Comparing models (COMPARE_MODELS): each model's best face score, side by side.
+  const byModel = new Map<string, number[]>();
+  for (const c of data.candidates)
+    if (c.likenessScore !== null) byModel.set(c.modelLabel, [...(byModel.get(c.modelLabel) ?? []), c.likenessScore]);
   return (
-    <Card className="mt-6 space-y-3">
+    <Card id="face-check" className="mt-6 scroll-mt-24 space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold">Face check · admins only</h2>
         <span className="text-sm text-muted">
@@ -47,6 +49,14 @@ export async function CandidateReview({ requestId }: { requestId: string }) {
         Every picture this request made. Its face score is its best match against your selfie and your photos, from 0 to 100. To pick a pass
         mark, find the best-scoring picture that doesn't look like you and set the mark just above it. Pictures are deleted after 24 hours.
       </p>
+      {byModel.size > 1 ? (
+        <p className="text-sm">
+          <span className="font-medium">Models compared:</span>{" "}
+          {[...byModel.entries()]
+            .map(([label, scores]) => `${label}: best ${score(Math.max(...scores))} (${scores.length} pictures)`)
+            .join(" · ")}
+        </p>
+      ) : null}
       {firstLine ? (
         <p className="line-clamp-3 rounded-lg bg-bg p-2 text-xs text-danger [overflow-wrap:anywhere]" title={firstLine}>
           {firstLine}

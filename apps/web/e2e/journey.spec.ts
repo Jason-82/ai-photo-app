@@ -77,6 +77,16 @@ test("signup, create, refine, download, takedown, admin removal and account dele
   await expect(page.getByRole("button", { name: /^Option \d$/ })).toHaveCount(4);
   const requestId = page.url().split("/requests/")[1]!;
 
+  // Admins see each photo's face score under it, and every picture in the face check panel.
+  await expect(page.getByText(/Admins only:/)).toHaveCount(0);
+  await db.query("update users set role = 'admin' where email = $1", [email]);
+  await page.reload();
+  await expect(page.getByText(/Admins only:/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Face check · admins only/ })).toBeAttached();
+  await db.query("update users set role = 'user' where email = $1", [email]);
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^Option \d$/ })).toHaveCount(4);
+
   // Download: full resolution with Content Credentials embedded.
   const [download] = await Promise.all([
     page.waitForEvent("download"),

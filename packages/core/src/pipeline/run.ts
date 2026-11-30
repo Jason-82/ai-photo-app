@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import sharp from "sharp";
-import { buildPrompt, defaultPose, harmonizePrompt, type Outfit } from "../content/prompt-template";
+import { buildPrompt, defaultPose, harmonizePrompt, momentFor, type Outfit } from "../content/prompt-template";
 import { checkText } from "../content/rules";
 import { refundRequest } from "../credits/ledger";
 import { getDb } from "../db/client";
@@ -14,7 +14,7 @@ import { type Aspect, aspectSize, fitToAspect, type Resolution } from "../images
 import { readLabel } from "../labeler/c2pa";
 import { getLlm, refusalMessageFor } from "../llm";
 import { generateImages, isBlockedError } from "../models/adapter";
-import { getModel } from "../models/catalog";
+import { compareModelKeys, getModel } from "../models/catalog";
 import type { GenerateRequest, ImageInput, ModelSpec } from "../models/types";
 import { getStorage, keys } from "../storage";
 import type { CallContext } from "../telemetry";
@@ -60,7 +60,7 @@ export function sceneFromPreset(p: PresetRow, req: Pick<RequestRow, "mode" | "co
     lighting: p.lighting,
     cameraStyle: p.cameraStyle,
     pose: defaultPose(req.mode, req.companions),
-    placement: "centered in the frame",
+    placement: "framed naturally (off-center is fine)",
     tags: p.tags,
     source: "preset",
   };
@@ -199,10 +199,15 @@ async function prepareScene(
 }
 
 /** Wait briefly for a background cutout, then run it inline if it's still pending. */
+/** The photos in the order the user picked them: the first is "the" photo (its clothes, its cutout). */
+function inRequestOrder<T extends { id: string }>(req: RequestRow, rows: T[]): T[] {
+  return [...rows].sort((a, b) => req.uploadIds.indexOf(a.id) - req.uploadIds.indexOf(b.id));
+}
+
 async function readyCutoutUpload(req: RequestRow) {
   const db = getDb();
   for (let i = 0; i < 30; i++) {
-    const ups = await db.select().from(uploads).where(inArray(uploads.id, req.uploadIds));
+    const ups = inRequestOrder(req, await db.select().from(uploads).where(inArray(uploads.id, req.uploadIds)));
     const ready = ups.find((u) => u.cutoutStatus === "ready" && u.cutoutKey);
     if (ready) return ready;
     if (!ups.some((u) => u.cutoutStatus === "pending")) return undefined;
@@ -226,7 +231,7 @@ async function prepareInputs(
 ): Promise<Pick<Prepared, "refs" | "faceRefs" | "exact" | "refineBase">> {
   const db = getDb();
   const storage = getStorage();
-  const ups = await db.select().from(uploads).where(inArray(uploads.id, req.uploadIds));
+  const ups = inRequestOrder(req, await db.select().from(uploads).where(inArray(uploads.id, req.uploadIds)));
   if (ups.length !== req.uploadIds.length || ups.some((u) => u.deletedAt || u.status !== "accepted" || !u.referenceKey)) {
     throw new UserError("upload_gone", "One of your photos was deleted. Upload it again and retry.");
   }
@@ -282,7 +287,13 @@ async function prepareInputs(
   return { refs, faceRefs, exact, refineBase };
 }
 
-function generateRequestFor(req: RequestRow, p: Prepared, seed: number, signal: AbortSignal): GenerateRequest {
+export function generateRequestFor(
+  req: RequestRow,
+  p: Pick<Prepared, "scene" | "prompt" | "refs" | "exact" | "refineBase" | "preset">,
+  seed: number,
+  signal: AbortSignal,
+  index = 0,
+): GenerateRequest {
   const size = { aspect: req.aspect as Aspect, resolution: req.resolution as Resolution };
   const hints = {
     gradient: (p.preset?.gradient?.length === 2 ? p.preset.gradient : undefined) as [string, string] | undefined,
@@ -319,7 +330,10 @@ function generateRequestFor(req: RequestRow, p: Prepared, seed: number, signal: 
       hints,
     };
   }
-  return { mode: "reimagine", references: p.refs, prompt: p.prompt, size, count: 1, seed, signal, hints };
+  // Each picture gets its own candid moment, unless the scene writer (Claude) set a pose from the user's words.
+  const moment = p.scene.source === "llm" ? null : momentFor(req.companions, index);
+  const prompt = moment ? `${p.prompt}\n${moment}` : p.prompt;
+  return { mode: "reimagine", references: p.refs, prompt, size, count: 1, seed, signal, hints };
 }
 
 /** Spec steps 4-5 for one candidate: generate, post-process, store, score. */
@@ -331,13 +345,14 @@ async function produceCandidate(
   selfie: Buffer,
   settings: PipelineSettings,
   signal: AbortSignal,
+  moment = 0,
 ) {
   const db = getDb();
   const storage = getStorage();
   const started = performance.now();
   const ctx = { requestId: req.id, candidateId: row.id };
   try {
-    const out = await generateImages(model, generateRequestFor(req, p, row.seed, signal), ctx);
+    const out = await generateImages(model, generateRequestFor(req, p, row.seed, signal, moment), ctx);
     const raw = out.images[0];
     if (!raw) throw new Error("Model returned no image");
     let img = await fitToAspect(raw.data, req.aspect as Aspect, req.resolution as Resolution);
@@ -406,12 +421,13 @@ async function produceCandidate(
 async function runBatch(
   req: RequestRow,
   batch: number,
-  model: ModelSpec,
+  models: ModelSpec[],
   p: Prepared,
   selfie: Buffer,
   settings: PipelineSettings,
   stop?: AbortSignal,
 ) {
+  // Comparing models: candidates take turns, and pictures in the same "round" share a moment so they compare fairly.
   const rows = await getDb()
     .insert(candidates)
     .values(
@@ -420,7 +436,7 @@ async function runBatch(
         batch,
         idx: i,
         seed: randomInt(1, 2_000_000_000),
-        model: model.key,
+        model: models[i % models.length]!.key,
         status: "generating" as const,
       })),
     )
@@ -428,7 +444,11 @@ async function runBatch(
   // A batch deadline keeps the request near the 45-second target even when a provider stalls.
   const timeout = AbortSignal.timeout(settings.batchDeadlineMs);
   const deadline = stop ? AbortSignal.any([timeout, stop]) : timeout;
-  const settled = await Promise.allSettled(rows.map((row) => produceCandidate(req, row, model, p, selfie, settings, deadline)));
+  const perRound = Math.ceil(settings.candidatesPerBatch / models.length);
+  const moment = (idx: number) => (batch - 1) * perRound + Math.floor(idx / models.length);
+  const settled = await Promise.allSettled(
+    rows.map((row) => produceCandidate(req, row, getModel(row.model), p, selfie, settings, deadline, moment(row.idx))),
+  );
   const denied = settled.find((s) => s.status === "rejected" && (s.reason as Error)?.name === "RekognitionAccessError");
   if (denied) throw (denied as PromiseRejectedResult).reason;
 }
@@ -629,6 +649,9 @@ async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortCo
     const prepared: Prepared = { ...scenePart, ...(await prepareInputs(req, selfie, settings)) };
 
     const model = getModel(req.model);
+    // Admins can compare models side by side (COMPARE_MODELS); everyone else gets the request's model.
+    const compare = user.role === "admin" ? compareModelKeys().map(getModel) : [];
+    const models = compare.length ? compare : [model];
     const passedCount = async () =>
       (
         (await db
@@ -640,7 +663,7 @@ async function runClaimed(req: RequestRow, lease: { lost: boolean; stop: AbortCo
     while ((await passedCount()) < settings.resultsPerRequest && batch < settings.maxBatches) {
       batch++;
       await update(req, { batches: batch, status: batch === 1 ? "generating" : "checking", statusDetail: `batch ${batch}` });
-      await runBatch(req, batch, model, prepared, selfie, settings, lease.stop.signal);
+      await runBatch(req, batch, models, prepared, selfie, settings, lease.stop.signal);
     }
 
     // Spec step 6: the best passing candidates, at most four.
