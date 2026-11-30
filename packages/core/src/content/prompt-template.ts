@@ -140,9 +140,10 @@ export function buildPrompt(a: PromptArgs & { refineText?: string | null; kind: 
 
 /**
  * A soft smile: a blank stare looks stiff, and a wide grin that isn't the user's changes their face
- * (and fails the face check).
+ * (and fails the face check). Worded without naming the grin: some models draw what a prompt mentions,
+ * even after "no".
  */
-const OWN_EXPRESSION = "with a soft, natural smile (no wide, toothy grin unless the reference photos show one)";
+const OWN_EXPRESSION = "with a soft, natural smile, the way they smile in the reference photos";
 
 export function defaultPose(mode: RequestMode, companions: CompanionSettings): string {
   if (mode === "exact") return "as in the photo";
@@ -168,7 +169,7 @@ const SOLO_MOMENTS = [
   "arms loosely crossed, at ease",
   "pausing and turning to the camera",
   "standing at a slight angle, head turned toward the camera",
-  "leaning on something nearby, at ease",
+  "hands loosely clasped in front, at ease",
   "one hand adjusting a sleeve or collar, casual",
 ];
 /** Companion moods that are already an activity: the Companions line sets the moment. */

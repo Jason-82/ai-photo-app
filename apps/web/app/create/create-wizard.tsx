@@ -84,6 +84,23 @@ function Chip({
   );
 }
 
+/** Admins only, when COMPARE_MODELS is set: each compared model and how many pictures it makes. */
+type ComparePlan = { key: string; label: string; pictures: number }[];
+
+function CompareNote({ plan }: { plan: ComparePlan }) {
+  const even = plan.every((m) => m.pictures === plan[0]!.pictures);
+  const names = plan.map((m) => (even ? m.label : `${m.label} (${m.pictures})`));
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return (
+    <p className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">
+      <span className="font-semibold">Admins only:</span>{" "}
+      {plan.length === 1
+        ? `your pictures use ${list} (set by COMPARE_MODELS).`
+        : `this compares ${plan.length} models${even ? `, ${plan[0]!.pictures} pictures each` : ""}: ${list}. There's nothing to pick; under each photo you'll see which model made it and its face score.`}
+    </p>
+  );
+}
+
 export function CreateWizard(props: {
   credits: number;
   cost: number;
@@ -91,6 +108,7 @@ export function CreateWizard(props: {
   presets: Preset[];
   uploads: Upload[];
   options: Options;
+  compare?: ComparePlan | null;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -570,6 +588,7 @@ export function CreateWizard(props: {
             We'll make 6 versions, check each for likeness, quality and safety, and show you the best 4. Uses {props.cost} credit · you have{" "}
             {props.credits}.
           </p>
+          {props.compare?.length ? <CompareNote plan={props.compare} /> : null}
           {error ? <Notice tone="danger">{error}</Notice> : null}
           {props.credits < props.cost ? (
             <ButtonLink href="/credits" block>

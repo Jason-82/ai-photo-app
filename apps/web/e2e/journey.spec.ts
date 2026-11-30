@@ -83,6 +83,13 @@ test("signup, create, refine, download, takedown, admin removal and account dele
   await page.reload();
   await expect(page.getByText(/Admins only:/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /Face check · admins only/ })).toBeAttached();
+  // Admins comparing models (COMPARE_MODELS) are told which ones on the Generate step, before anything is made.
+  await page.goto("/create");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: /Tropical beach/ }).click();
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByText(/Admins only: your pictures use .+ \(set by COMPARE_MODELS\)/)).toBeVisible();
+  await page.goto(`/requests/${requestId}`);
   await db.query("update users set role = 'user' where email = $1", [email]);
   await page.reload();
   await expect(page.getByRole("button", { name: /^Option \d$/ })).toHaveCount(4);

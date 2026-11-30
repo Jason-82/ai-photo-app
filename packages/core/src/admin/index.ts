@@ -19,7 +19,7 @@ import {
 } from "../db/schema";
 import { NotFoundError, UserError } from "../errors";
 import { audit } from "../events";
-import { getModel } from "../models/catalog";
+import { modelLabel } from "../models/catalog";
 import { defaultPassMark } from "../pipeline/settings";
 import { getStorage } from "../storage";
 
@@ -222,14 +222,6 @@ export async function viewImageThumb(
 
 /* ----------------------------- face check review ----------------------------- */
 
-function modelLabel(key: string): string {
-  try {
-    return getModel(key).label;
-  } catch {
-    return key;
-  }
-}
-
 /**
  * Every picture a request made, shown or held back, with its face score, the
  * model that made it and why it failed: for checking the face match pass mark
@@ -258,6 +250,7 @@ export async function candidateReview(requestId: string) {
         status: candidates.status,
         passed: candidates.passed,
         model: candidates.model,
+        moment: candidates.moment,
         likenessScore: candidates.likenessScore,
         cloneMaxScore: candidates.cloneMaxScore,
         failReasons: candidates.failReasons,

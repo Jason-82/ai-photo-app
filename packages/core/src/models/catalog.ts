@@ -356,6 +356,33 @@ export function compareModelKeys(e: Pick<Env, "COMPARE_MODELS"> = env()): string
     .filter(Boolean);
 }
 
+/** A model's display name, or its key when the catalog no longer has it (old requests). */
+export function modelLabel(key: string): string {
+  try {
+    return getModel(key).label;
+  } catch {
+    return key;
+  }
+}
+
+/**
+ * Compare mode as the Generate screen describes it to admins: each model and how many pictures of a
+ * batch it makes (pictures take turns, so the first models get one more when the batch doesn't divide
+ * evenly). Null when compare mode is off.
+ */
+export function comparePlan(
+  picturesPerBatch: number,
+  e: Pick<Env, "COMPARE_MODELS"> = env(),
+): { key: string; label: string; pictures: number }[] | null {
+  const keys = compareModelKeys(e);
+  if (!keys.length) return null;
+  return keys.map((key, i) => ({
+    key,
+    label: modelLabel(key),
+    pictures: Math.floor(picturesPerBatch / keys.length) + (i < picturesPerBatch % keys.length ? 1 : 0),
+  }));
+}
+
 export function modelSetupProblems(e: Env = env()): string[] {
   const problems: string[] = [];
   for (const [name, key] of [
