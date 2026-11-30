@@ -19,7 +19,16 @@ const isProductionBuild = vercelEnv ? vercelEnv === "production" : e.NODE_ENV ==
 const migrate = isProductionBuild || process.env.MIGRATE_ON_BUILD === "true";
 
 const { modelSetupProblems } = await import("../models/catalog");
-const problems = [...productionProblems({ ...e, NODE_ENV: "production" }), ...modelSetupProblems(e)];
+// Preview builds often lack secrets kept for Production only (FAL_KEY, say). A preview without the image
+// model's key still deploys (making images there fails with a clear error), so it gets a warning instead of
+// a failed check on the pull request. Production builds stop.
+const modelProblems = modelSetupProblems(e);
+const previewBuild = vercelEnv === "preview";
+const problems = [...productionProblems({ ...e, NODE_ENV: "production" }), ...(previewBuild ? [] : modelProblems)];
+if (previewBuild && modelProblems.length) {
+  console.warn("\n[deploy] This preview can't make images until these are set for Preview in Vercel (Production is checked separately):");
+  for (const p of modelProblems) console.warn(`  - ${p}`);
+}
 if (problems.length) {
   console.error("\nThis deployment isn't configured yet. Add these in Vercel (Settings, Environment Variables), then redeploy:\n");
   for (const p of problems) console.error(`  - ${p}`);

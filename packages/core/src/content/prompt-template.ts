@@ -76,10 +76,13 @@ export type PromptArgs = {
 export function reimaginePrompt(a: PromptArgs): string {
   return stripGenericLookWords(
     [
-      "Edit the reference photo. Keep the person's face, hair, skin tone, body shape and identity exactly as in the reference images.",
+      "Edit the reference photo. The person must be unmistakably the same real person as in the reference images: keep their exact face shape and proportions, eyes, eyebrows, nose, mouth, ears, hairline and hair, skin tone, skin texture and body shape.",
+      "Don't make their face rounder, slimmer, younger, smoother or more symmetrical than in the reference images.",
       `Scene: ${a.scene.sceneDescription}`,
       `Time and light: ${a.scene.timeOfDay}, ${a.scene.lighting}`,
       `Camera: ${a.scene.cameraStyle}, natural photo, no filters`,
+      // A face that fills more of the frame keeps the person's likeness (and scores higher on the face check).
+      "Framing: unless the scene says otherwise, a medium shot from about the waist up, so the person's face is large, sharp and well lit",
       `Person: ${a.scene.pose}, wearing ${outfitText(a.outfit, a.scene.tags)}`,
       `Companions: ${companionText(a.companions)}`,
       `Composition: the person from the reference photos is the clear subject, ${placementText(a.companions, a.scene)}`,
@@ -133,8 +136,11 @@ export function buildPrompt(a: PromptArgs & { refineText?: string | null; kind: 
   return a.mode === "exact" ? exactBackgroundPrompt(a) : reimaginePrompt(a);
 }
 
+/** The same kind of expression as the user's photos: a wide grin that isn't theirs changes the face (and fails the face check). */
+const OWN_EXPRESSION = "with the same kind of expression as in the reference photos (no wide, toothy grin unless they show one)";
+
 export function defaultPose(mode: RequestMode, companions: CompanionSettings): string {
   if (mode === "exact") return "as in the photo";
-  if (companions.count > 0) return `${companions.mood === "walking" ? "walking" : "standing"} naturally, relaxed and smiling`;
-  return "a relaxed, natural pose, looking toward the camera";
+  if (companions.count > 0) return `${companions.mood === "walking" ? "walking" : "standing"} naturally and relaxed, ${OWN_EXPRESSION}`;
+  return `a relaxed, natural pose, looking toward the camera, ${OWN_EXPRESSION}`;
 }

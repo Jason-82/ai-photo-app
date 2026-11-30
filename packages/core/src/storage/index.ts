@@ -46,9 +46,12 @@ export const keys = {
   candidate: (userId: string, requestId: string, candidateId: string) => `users/${userId}/candidates/${requestId}/${candidateId}.png`,
   candidateRaw: (userId: string, requestId: string, candidateId: string, ext: string) =>
     `users/${userId}/candidates/${requestId}/${candidateId}.raw.${ext}`,
+  resultPrefix: (userId: string, resultId: string) => `users/${userId}/results/${resultId}/`,
   resultFull: (userId: string, resultId: string) => `users/${userId}/results/${resultId}/full.jpg`,
   resultPreview: (userId: string, resultId: string) => `users/${userId}/results/${resultId}/preview.jpg`,
-  resultMarked: (userId: string, resultId: string) => `users/${userId}/results/${resultId}/marked.jpg`,
+  /** v2: the mark drawn without fonts. "-plain": made while Content Credentials were off. */
+  resultMarked: (userId: string, resultId: string, labeled = true) =>
+    `users/${userId}/results/${resultId}/marked-v2${labeled ? "" : "-plain"}.jpg`,
   userPrefix: (userId: string) => `users/${userId}/`,
   uploadPrefix: (userId: string, uploadId: string) => `users/${userId}/uploads/${uploadId}/`,
   candidatePrefix: (userId: string, requestId: string) => `users/${userId}/candidates/${requestId}/`,

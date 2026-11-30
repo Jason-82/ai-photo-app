@@ -11,6 +11,9 @@ export async function GET() {
     ok: boolean;
     demo?: boolean;
     privateTest?: boolean;
+    imageModel?: string;
+    fallbackModel?: string;
+    faceChecks?: string;
     problems: string[];
     database?: "ok" | "unreachable";
     imageLibraries?: "ok" | "failed";
@@ -21,6 +24,10 @@ export async function GET() {
     // Private test: a real image model with mock checks, for ADMIN_EMAILS only.
     if (e.PRIVATE_TEST_MODE) body.privateTest = true;
     else if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) body.demo = true;
+    // Which image model and face check this deployment uses (names only), to confirm a settings change took.
+    body.imageModel = e.PRIMARY_MODEL;
+    if (e.FALLBACK_MODEL) body.fallbackModel = e.FALLBACK_MODEL;
+    body.faceChecks = e.FACE_DRIVER;
     body.problems = e.NODE_ENV === "production" ? productionProblems(e) : [];
     if (!body.problems.length) {
       const { modelSetupProblems } = await import("@app/core/models/catalog");

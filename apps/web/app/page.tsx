@@ -68,7 +68,9 @@ export default async function Home() {
           <h2 className="text-lg font-semibold">Built for trust</h2>
           <ul className="mt-3 grid gap-2 text-[15px] sm:grid-cols-2">
             <li>• Only verified photos of you. No friends, partners or celebrities.</li>
-            <li>• Every download carries Content Credentials that say it was made with AI.</li>
+            {env().CONTENT_CREDENTIALS === "on" ? (
+              <li>• Every download carries Content Credentials that say it was made with AI.</li>
+            ) : null}
             <li>• No nudity, no children, no real public figures, ever.</li>
             <li>• Anyone can report an image, and we act within 48 hours.</li>
           </ul>

@@ -26,6 +26,7 @@ import { aspectSize, fitToAspect, normalizePhoto, pixelateRegions } from "../ima
 import { generateImages } from "../models/adapter";
 import { getModel } from "../models/catalog";
 import { estimateCost } from "../models/types";
+import { verifiedPhotoReferences } from "../pipeline/likeness";
 import { scoreCandidate } from "../pipeline/score";
 import { pipelineSettings, REKOGNITION_PRICE } from "../pipeline/settings";
 import { personRegion } from "../pipeline/uploads";
@@ -299,8 +300,23 @@ async function runCell(runId: string, cell: Cell, resolution: "1K" | "2K" | "4K"
     }
     const imageKey = keys.bakeoff("runs", runId, `${row.id}.jpg`);
     await storage.put(imageKey, await sharp(img).jpeg({ quality: 92 }).toBuffer(), "image/jpeg");
+    // The same references production uses: the volunteer's photos, checked against the selfie.
+    const references = await verifiedPhotoReferences(
+      selfie,
+      await Promise.all(photos.slice(0, 3).map((p) => storage.get(p.referenceKey))),
+      settings,
+      ctx,
+    );
     const s = await scoreCandidate(
-      { image: img, selfie, sceneDescription: scene.sceneDescription, tags: scene.tags, companions: cell.scene.companions, settings },
+      {
+        image: img,
+        selfie,
+        references,
+        sceneDescription: scene.sceneDescription,
+        tags: scene.tags,
+        companions: cell.scene.companions,
+        settings,
+      },
       ctx,
     );
     const [{ cost }] = (await db

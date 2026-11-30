@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink, Card, cx, Input, Notice, Spinner } from "@/components/ui";
 import { api } from "@/lib/client";
 
@@ -16,7 +16,7 @@ type View = {
   parentRequestId: string | null;
   refineText: string | null;
   progress: { batches: number; generated: number; passed: number; total: number };
-  results: { id: string; rank: number; width: number; height: number; favorited: boolean; previewUrl: string }[];
+  results: { id: string; rank: number; width: number; height: number; favorited: boolean; labeled: boolean; previewUrl: string }[];
 };
 
 const TERMINAL = new Set(["complete", "partial", "failed", "refused"]);
@@ -28,7 +28,17 @@ const STAGES: [string, string][] = [
 ];
 const SUGGESTIONS = ["make it sunset", "move everyone closer", "warmer light", "less crowded background", "make me smile more"];
 
-export function RequestClient({ initial, markDefault, credits }: { initial: View; markDefault: boolean; credits: number }) {
+export function RequestClient({
+  initial,
+  markDefault,
+  credits,
+  credentials,
+}: {
+  initial: View;
+  markDefault: boolean;
+  credits: number;
+  credentials: boolean;
+}) {
   const router = useRouter();
   const [view, setView] = useState<View>(initial);
   const [selected, setSelected] = useState<string | null>(initial.results[0]?.id ?? null);
@@ -40,6 +50,14 @@ export function RequestClient({ initial, markDefault, credits }: { initial: View
   const [elapsed, setElapsed] = useState(0);
 
   const done = TERMINAL.has(view.status);
+  // Re-render the server parts of the page (the admin face check panel) once a running request finishes.
+  const wasRunning = useRef(!TERMINAL.has(initial.status));
+  useEffect(() => {
+    if (done && wasRunning.current) {
+      wasRunning.current = false;
+      router.refresh();
+    }
+  }, [done, router]);
   useEffect(() => {
     if (done) return;
     const t = setInterval(async () => {
@@ -109,23 +127,26 @@ export function RequestClient({ initial, markDefault, credits }: { initial: View
           <p className="text-sm text-muted">Usually under a minute. You can leave this page; your photos will be in your library.</p>
         </div>
         <ol className="space-y-2.5">
-          {STAGES.filter(([s]) => s !== "checking" || view.status === "checking").map(([s, label], i) => (
-            <li key={s} className={cx("flex items-center gap-2.5 text-[15px]", i > idx && "text-muted")}>
-              {i < idx ? (
-                <span className="text-ok">✓</span>
-              ) : i === idx ? (
-                <Spinner />
-              ) : (
-                <span className="inline-block size-4 rounded-full border border-line" />
-              )}
-              {label}
-              {s === "generating" && i === idx && view.progress.total ? (
-                <span className="text-sm text-muted">
-                  {view.progress.generated}/{view.progress.total} done · {view.progress.passed} passed checks
-                </span>
-              ) : null}
-            </li>
-          ))}
+          {STAGES.filter(([s]) => s !== "checking" || view.status === "checking").map(([s, stage], i) => {
+            const label = s === "finishing" && !credentials ? "Finishing up" : stage;
+            return (
+              <li key={s} className={cx("flex items-center gap-2.5 text-[15px]", i > idx && "text-muted")}>
+                {i < idx ? (
+                  <span className="text-ok">✓</span>
+                ) : i === idx ? (
+                  <Spinner />
+                ) : (
+                  <span className="inline-block size-4 rounded-full border border-line" />
+                )}
+                {label}
+                {s === "generating" && i === idx && view.progress.total ? (
+                  <span className="text-sm text-muted">
+                    {view.progress.generated}/{view.progress.total} done · {view.progress.passed} passed checks
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
         </ol>
         <div className="grid grid-cols-2 gap-2">
           {[0, 1, 2, 3].map((i) => (
@@ -160,7 +181,9 @@ export function RequestClient({ initial, markDefault, credits }: { initial: View
             </Link>
           ) : null}
         </div>
-        <span className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">AI-labeled</span>
+        {(current ? current.labeled : credentials) ? (
+          <span className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">AI-labeled</span>
+        ) : null}
       </div>
       {view.note ? <Notice tone="warn">{view.note}</Notice> : null}
       {current ? (
@@ -195,7 +218,9 @@ export function RequestClient({ initial, markDefault, credits }: { initial: View
             Visible "AI" mark
           </label>
         </div>
-        <p className="text-xs text-muted">Downloads always carry Content Credentials saying the image was made with AI.</p>
+        {current?.labeled ? (
+          <p className="text-xs text-muted">Downloads always carry Content Credentials saying the image was made with AI.</p>
+        ) : null}
       </Card>
 
       <Card className="space-y-3">

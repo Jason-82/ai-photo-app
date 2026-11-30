@@ -147,7 +147,7 @@ export async function removeResults(resultIds: string[], reason: string, takedow
   const ids = await withDerived(resultIds);
   const rows = await db.select().from(results).where(inArray(results.id, ids));
   for (const r of rows) {
-    for (const k of [r.imageKey, r.previewKey, r.markedKey]) if (k) await storage.delete(k);
+    await storage.deletePrefix(keys.resultPrefix(r.userId, r.id));
     if (r.phash) await db.insert(imageHashes).values({ hash: r.phash, reason, takedownId });
   }
   if (rows.length) {

@@ -1,10 +1,12 @@
 import { getDb } from "@app/core/db/client";
 import { consents } from "@app/core/db/schema";
+import { env } from "@app/core/env";
+import { defaultPassMark, PASS_MARK_MAX, PASS_MARK_MIN } from "@app/core/pipeline/settings";
 import { currentVerification } from "@app/core/users";
 import { desc, eq } from "drizzle-orm";
 import { ButtonLink, Card, Container, PageTitle } from "@/components/ui";
 import { requireSignedIn } from "@/lib/session";
-import { DeleteAccount, MarkToggle, SignOutButton } from "./settings-client";
+import { DeleteAccount, MarkToggle, PassMarkSetting, SignOutButton } from "./settings-client";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -20,11 +22,23 @@ export default async function SettingsPage() {
       <PageTitle sub={user.email}>Settings</PageTitle>
       <div className="space-y-4">
         <Card className="space-y-2">
+          <h2 className="font-semibold">Face match</h2>
+          <PassMarkSetting
+            initial={user.likenessThreshold}
+            defaultMark={defaultPassMark()}
+            min={PASS_MARK_MIN}
+            max={PASS_MARK_MAX}
+            simulated={env().FACE_DRIVER === "mock"}
+          />
+        </Card>
+        <Card className="space-y-2">
           <h2 className="font-semibold">Downloads</h2>
           <MarkToggle initial={user.visibleMarkDefault} />
-          <p className="text-xs text-muted">
-            Content Credentials saying the image was made with AI are always embedded, whatever you choose here.
-          </p>
+          {env().CONTENT_CREDENTIALS === "on" ? (
+            <p className="text-xs text-muted">
+              Content Credentials saying the image was made with AI are always embedded, whatever you choose here.
+            </p>
+          ) : null}
         </Card>
         <Card className="space-y-2">
           <h2 className="font-semibold">Selfie check</h2>

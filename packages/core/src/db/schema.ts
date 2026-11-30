@@ -46,7 +46,9 @@ export const users = pgTable(
     authProvider: text("auth_provider"),
     ageConfirmedAt: timestamp("age_confirmed_at", tz),
     credits: integer("credits").notNull().default(0),
-    visibleMarkDefault: boolean("visible_mark_default").notNull().default(true),
+    visibleMarkDefault: boolean("visible_mark_default").notNull().default(false),
+    /** The user's own face match pass mark (90 to 99.9); null uses the default. */
+    likenessThreshold: real("likeness_threshold"),
     lastActiveAt: timestamp("last_active_at", tz).notNull().defaultNow(),
     trialGrantedAt: timestamp("trial_granted_at", tz),
     deletionRequestedAt: timestamp("deletion_requested_at", tz),
@@ -271,6 +273,8 @@ export const requests = pgTable(
     aspect: text("aspect").notNull(),
     resolution: text("resolution").notNull().default("2K"),
     model: text("model").notNull(),
+    /** The face match pass mark this request was made with (the user's own or the default at the time). */
+    likenessThreshold: real("likeness_threshold"),
     status: text("status").$type<RequestStatus>().notNull().default("queued"),
     statusDetail: text("status_detail"),
     /** User-facing note, e.g. when fewer than four results passed. */

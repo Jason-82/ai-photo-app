@@ -21,6 +21,7 @@ import { primaryModel } from "../models/catalog";
 import { QUEUES } from "../queue";
 import { getStorage } from "../storage";
 import { assertActive, getUser } from "../users";
+import { passMarkFor } from "./settings";
 
 export const TERMINAL_STATUSES: RequestStatus[] = ["complete", "partial", "failed", "refused"];
 
@@ -130,6 +131,7 @@ export async function createRequest(userId: string, raw: unknown, opts: { enqueu
         aspect: input.aspect,
         resolution,
         model: model.key,
+        likenessThreshold: passMarkFor(user),
         creditsCharged: cost,
       })
       .returning();
@@ -188,6 +190,7 @@ export async function createRefinement(userId: string, parentRequestId: string, 
         aspect: parent.aspect,
         resolution: parent.resolution,
         model: primaryModel().key,
+        likenessThreshold: passMarkFor(user),
         creditsCharged: cost,
       })
       .returning();
@@ -243,6 +246,8 @@ export async function getRequestView(userId: string, requestId: string) {
         width: r.width,
         height: r.height,
         favorited: r.favorited,
+        /** Whether this photo's files carry Content Credentials. */
+        labeled: Boolean(r.c2paManifestId),
         previewUrl: await storage.signedUrl(r.previewKey),
       })),
     ),
