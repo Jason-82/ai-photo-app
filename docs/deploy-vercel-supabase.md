@@ -191,7 +191,7 @@ Without this, private test mode passes every picture, however little it looks li
    AWS_REGION=us-east-1
    ```
 
-5. **Redeploy.** `/api/health` then shows `"faceChecks": "rekognition"`. If AWS refuses the keys, uploads say "Our face check isn't working right now" and requests fail before any image is paid for. The Vercel function logs and the admin face check panel say "Amazon Rekognition refused this app's AWS keys", with what to check.
+5. **Redeploy, then upload your photos again.** `/api/health` then shows `"faceChecks": "rekognition"`. Photos uploaded before were checked by the stand-in, which didn't blur other people in them; new uploads get the real check. If AWS refuses the keys, uploads say "Our face check isn't working right now" and requests fail before any image is paid for. The Vercel function logs and the admin face check panel say "Amazon Rekognition refused this app's AWS keys", with what to check.
 
 How it decides:
 
