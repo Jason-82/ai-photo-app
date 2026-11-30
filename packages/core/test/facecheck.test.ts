@@ -9,6 +9,7 @@ import { MockFaceService } from "../src/checks/mock";
 import { RekognitionAccessError, RekognitionFaceService } from "../src/checks/rekognition";
 import type { FaceService } from "../src/checks/types";
 import { bestOfComparisons } from "../src/content/policy";
+import { buildPrompt } from "../src/content/prompt-template";
 import { balance } from "../src/credits/ledger";
 import { closeDb, getDb } from "../src/db/client";
 import { type CompanionSettings, requests, results } from "../src/db/schema";
@@ -18,7 +19,7 @@ import { readLabel } from "../src/labeler/c2pa";
 import { downloadResult } from "../src/pipeline/deliver";
 import { assertFaceChecksAllowed, cropAroundFace, resetFaceCheckAccessForTests, verifiedPhotoReferences } from "../src/pipeline/likeness";
 import { createRequest } from "../src/pipeline/requests";
-import { runRequest } from "../src/pipeline/run";
+import { runRequest, sceneFromPreset } from "../src/pipeline/run";
 import { scoreCandidate } from "../src/pipeline/score";
 import { clampPassMark, defaultPassMark, pipelineSettings } from "../src/pipeline/settings";
 import { processUpload, runCutout } from "../src/pipeline/uploads";
@@ -45,6 +46,13 @@ afterAll(async () => {
 const face = { left: 0.4, top: 0.3, width: 0.1, height: 0.12 };
 const other = { left: 0.7, top: 0.35, width: 0.08, height: 0.1 };
 const alone: CompanionSettings = { count: 0, ages: "", genders: "", backgrounds: "", mood: "", placement: "beside" };
+/** A preset row as the prompt builder sees it (the Tokyo street scene). */
+const TOKYO = {
+  scene: "a busy Tokyo street at night with neon signs",
+  timeOfDay: "night",
+  lighting: "neon signs and street lights",
+  cameraStyle: "low-light street photo",
+} as Parameters<typeof sceneFromPreset>[0];
 
 /** A face service that answers from a function; everything else finds one adult face and nothing unsafe. */
 function fakeFaces(similarity: (source: Buffer, target: Buffer) => number): FaceService {
@@ -282,6 +290,19 @@ describe("face match pass mark", () => {
     const review = await candidateReview(req.id);
     expect(review?.candidates.filter((c) => c.delivered).length).toBe(shown.length);
     expect(review?.candidates.every((c) => c.imageAvailable)).toBe(true);
+  });
+});
+
+describe("prompts that keep the person's face", () => {
+  it("asks for their own expression, the exact face, and a waist-up framing", () => {
+    const companions: CompanionSettings = { ...alone, count: 2, ages: "20s to 30s", mood: "smiling" };
+    const scene = { ...sceneFromPreset(TOKYO, { mode: "reimagine", companions }), tags: [] };
+    const prompt = buildPrompt({ kind: "generate", mode: "reimagine", scene, outfit: "keep", companions, aspect: "4:5", resolution: "2K" });
+    expect(prompt).toMatch(/Person: standing naturally and relaxed, with the same kind of expression as in the reference photos/);
+    expect(prompt).not.toMatch(/Person:[^\n]*\bsmiling\b/);
+    expect(prompt).toMatch(/keep their exact face shape and proportions/);
+    expect(prompt).toMatch(/Don't make their face rounder, slimmer, younger, smoother or more symmetrical/);
+    expect(prompt).toMatch(/Framing: unless the scene says otherwise, a medium shot from about the waist up/);
   });
 });
 
