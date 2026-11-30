@@ -28,16 +28,34 @@ What's different from running it locally:
 - **Photos live in Supabase Storage,** in a private bucket. The deploy step creates the bucket.
 - **Each production deploy updates the database first** (migrations, plus the preset scenes and credit packs). If something required is missing, the build stops and lists exactly what to add.
 
-## 0. Pick the production branch
+## 0. Create a `main` branch on GitHub
 
-Vercel deploys one branch as production: `main` if it exists, otherwise your repository's default branch. Right now this repository has one branch, `claude/trusting-bohr-wvb1fz`, so without this step it becomes production. Every push to it would then deploy straight to production and update the production database.
+**Why this repository needs it.** When you create a repository yourself, GitHub names its first branch `main`, and Vercel puts whatever is on `main` on your live site. This repository is different: it was empty when Claude first pushed to it, and Claude sessions may only push to their own branch, here `claude/trusting-bohr-wvb1fz`. So that is the only branch, and GitHub made it the default.
 
-The usual setup is a `main` branch that receives work through pull requests:
+Without a `main`, Vercel makes that branch the live one. Every push a Claude session makes would then go straight to your live site and run its database changes, with no chance to look first.
+
+With a `main` you get the usual setup:
+- `main` is the live site.
+- Claude's branch gets a preview link you can try.
+- Changes go live when you merge a pull request into `main`.
+
+To create it:
 
 1. On GitHub, open the repository, then **Branches**, then **New branch**. Name it `main`, with `claude/trusting-bohr-wvb1fz` as the source.
-2. In **Settings**, then **General**, change the **Default branch** to `main`.
+2. Optional but tidy: in **Settings**, then **General**, change the **Default branch** to `main`, so new pull requests aim at it.
 
-Do this before step 4. If you do it later, change Vercel's production branch under **Settings**, then **Environments**, then **Production**, then **Branch Tracking**. From then on, work reaches production by merging a pull request into `main`; every other branch gets a preview.
+Do this before step 4. Vercel picks `main` when you import the repository. If you import first, change it under **Settings**, then **Environments**, then **Production**, then **Branch Tracking**.
+
+## Do I need to connect anything?
+
+No. This guide copies a few values by hand, which is all the app needs.
+
+- **Supabase's Vercel integration** isn't needed (see step 2).
+- **The Vercel and Supabase connectors in Claude** are optional.
+  - They belong to your Claude account, not one conversation: once connected, any of your Claude conversations or sessions can use them, on all your Vercel and Supabase projects.
+  - Claude only uses them when you ask it to in a conversation.
+  - Sessions pick up new connectors when they start.
+  - They let a Claude session do setup for you, such as setting variables or reading deploy logs. Nothing here requires them.
 
 ## 1. Create the Supabase project
 
