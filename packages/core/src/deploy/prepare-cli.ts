@@ -13,7 +13,45 @@
  */
 import { productionProblems, readEnv } from "../env";
 
-const e = readEnv();
+// TEMPORARY DIAGNOSTIC (to be reverted): build logs can't be read from the Claude session, so on preview
+// builds the failing step is encoded as a pause before exiting (45 s per code), visible in GitHub's status times.
+const fail = async (code: number): Promise<never> => {
+  if (process.env.VERCEL_ENV === "preview") {
+    console.error(`[diag] failure code ${code}`);
+    await new Promise((r) => setTimeout(r, code * 45_000));
+  }
+  process.exit(1);
+};
+/** Which problem a message names: 2 AWS keys, 3 CONTENT_CREDENTIALS=off, 4 LIKENESS_THRESHOLD, 5 certificate, 6 other settings, 10 anything else. */
+const codeFor = (text: string): number =>
+  text.includes("AWS_ACCESS_KEY_ID")
+    ? 2
+    : text.includes("CONTENT_CREDENTIALS=off")
+      ? 3
+      : text.includes("LIKENESS_THRESHOLD")
+        ? 4
+        : text.includes("signing certificate") || text.includes("C2PA_CERT")
+          ? 5
+          : text.includes("Production configuration incomplete") || text.includes("Invalid environment configuration")
+            ? 6
+            : 10;
+process.on("uncaughtException", (err) => {
+  console.error(err);
+  void fail(codeFor(String((err as Error)?.message)));
+});
+process.on("unhandledRejection", (err) => {
+  console.error(err);
+  void fail(codeFor(String((err as Error)?.message)));
+});
+
+let e: ReturnType<typeof readEnv>;
+try {
+  e = readEnv();
+} catch (err) {
+  console.error((err as Error).message);
+  await fail(1);
+  throw err;
+}
 const vercelEnv = process.env.VERCEL_ENV;
 const isProductionBuild = vercelEnv ? vercelEnv === "production" : e.NODE_ENV === "production";
 const migrate = isProductionBuild || process.env.MIGRATE_ON_BUILD === "true";
@@ -24,7 +62,9 @@ if (problems.length) {
   console.error("\nThis deployment isn't configured yet. Add these in Vercel (Settings, Environment Variables), then redeploy:\n");
   for (const p of problems) console.error(`  - ${p}`);
   console.error("\nSee docs/deploy-vercel-supabase.md.\n");
-  process.exit(1);
+  const modelOnly = productionProblems({ ...e, NODE_ENV: "production" }).length === 0;
+  const code = codeFor(problems.join(" | "));
+  await fail(code === 10 ? (modelOnly ? 7 : 6) : code);
 }
 console.log(`[deploy] settings look complete (jobs: ${e.JOB_RUNNER}, storage: ${e.STORAGE_DRIVER}, email: ${e.EMAIL_DRIVER})`);
 if (e.PRIVATE_TEST_MODE) {
@@ -45,13 +85,13 @@ if (e.PRIVATE_TEST_MODE) {
     console.error(
       `\n@contentauth/c2pa-node's Linux binary needs GLIBCXX_3.4.${needed}, but Vercel's runtime (Amazon Linux 2023) stops at 3.4.29, so every result would fail to get its Content Credentials. Keep @contentauth/c2pa-node at 0.9.8 in packages/core/package.json.\n`,
     );
-    process.exit(1);
+    await fail(8);
   }
   try {
     await checkNativeLibraries();
   } catch (err) {
     console.error(`\nThe image libraries (sharp, c2pa-node) don't load on this machine: ${(err as Error).message}\n`);
-    process.exit(1);
+    await fail(8);
   }
   console.log("[deploy] image libraries load");
 }
@@ -79,6 +119,9 @@ if (migrate) {
 
 if (e.STORAGE_DRIVER === "supabase") {
   const { SupabaseStorage } = await import("../storage/supabase");
-  const result = await new SupabaseStorage().ensureBucket();
+  const result = await new SupabaseStorage().ensureBucket().catch(async (err) => {
+    console.error(err);
+    return fail(9);
+  });
   console.log(`[deploy] storage bucket "${e.SUPABASE_STORAGE_BUCKET}" ${result === "created" ? "created (private)" : "is ready"}`);
 }
