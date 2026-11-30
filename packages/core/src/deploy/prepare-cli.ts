@@ -13,58 +13,40 @@
  */
 import { productionProblems, readEnv } from "../env";
 
-// TEMPORARY DIAGNOSTIC (to be reverted): build logs can't be read from the Claude session, so on preview
-// builds the failing step is encoded as a pause before exiting (45 s per code), visible in GitHub's status times.
-const fail = async (code: number): Promise<never> => {
-  if (process.env.VERCEL_ENV === "preview") {
-    console.error(`[diag] failure code ${code}`);
-    await new Promise((r) => setTimeout(r, code * 45_000));
-  }
-  process.exit(1);
-};
-/** Which problem a message names: 2 AWS keys, 3 CONTENT_CREDENTIALS=off, 4 LIKENESS_THRESHOLD, 5 certificate, 6 other settings, 10 anything else. */
-const codeFor = (text: string): number =>
-  text.includes("AWS_ACCESS_KEY_ID")
-    ? 2
-    : text.includes("CONTENT_CREDENTIALS=off")
-      ? 3
-      : text.includes("LIKENESS_THRESHOLD")
-        ? 4
-        : text.includes("signing certificate") || text.includes("C2PA_CERT")
-          ? 5
-          : text.includes("Production configuration incomplete") || text.includes("Invalid environment configuration")
-            ? 6
-            : 10;
-process.on("uncaughtException", (err) => {
-  console.error(err);
-  void fail(codeFor(String((err as Error)?.message)));
-});
-process.on("unhandledRejection", (err) => {
-  console.error(err);
-  void fail(codeFor(String((err as Error)?.message)));
-});
-
-let e: ReturnType<typeof readEnv>;
-try {
-  e = readEnv();
-} catch (err) {
-  console.error((err as Error).message);
-  await fail(1);
-  throw err;
-}
+const e = readEnv();
 const vercelEnv = process.env.VERCEL_ENV;
 const isProductionBuild = vercelEnv ? vercelEnv === "production" : e.NODE_ENV === "production";
 const migrate = isProductionBuild || process.env.MIGRATE_ON_BUILD === "true";
 
 const { modelSetupProblems } = await import("../models/catalog");
-const problems = [...productionProblems({ ...e, NODE_ENV: "production" }), ...modelSetupProblems(e)];
+// Preview builds often lack secrets kept for Production only (FAL_KEY, say). A preview without the image
+// model's key still deploys (making images there fails with a clear error), so it gets a warning instead of
+// a failed check on the pull request. Production builds stop.
+const modelProblems = modelSetupProblems(e);
+const previewBuild = vercelEnv === "preview";
+const problems = [...productionProblems({ ...e, NODE_ENV: "production" }), ...(previewBuild ? [] : modelProblems)];
+if (previewBuild && modelProblems.length) {
+  console.warn("\n[deploy] This preview can't make images until these are set for Preview in Vercel (Production is checked separately):");
+  for (const p of modelProblems) console.warn(`  - ${p}`);
+  // TEMPORARY DIAGNOSTIC (to be removed): which one, as a pause of 45 s per code, visible in GitHub's status times.
+  const first = modelProblems[0]!;
+  const code = first.startsWith("PRIMARY_MODEL")
+    ? first.includes("isn't a model")
+      ? 1
+      : 2
+    : first.startsWith("FALLBACK_MODEL")
+      ? first.includes("isn't a model")
+        ? 3
+        : 4
+      : 5;
+  console.warn(`[diag] preview model problem code ${code}`);
+  await new Promise((r) => setTimeout(r, code * 45_000));
+}
 if (problems.length) {
   console.error("\nThis deployment isn't configured yet. Add these in Vercel (Settings, Environment Variables), then redeploy:\n");
   for (const p of problems) console.error(`  - ${p}`);
   console.error("\nSee docs/deploy-vercel-supabase.md.\n");
-  const modelOnly = productionProblems({ ...e, NODE_ENV: "production" }).length === 0;
-  const code = codeFor(problems.join(" | "));
-  await fail(code === 10 ? (modelOnly ? 7 : 6) : code);
+  process.exit(1);
 }
 console.log(`[deploy] settings look complete (jobs: ${e.JOB_RUNNER}, storage: ${e.STORAGE_DRIVER}, email: ${e.EMAIL_DRIVER})`);
 if (e.PRIVATE_TEST_MODE) {
@@ -85,13 +67,13 @@ if (e.PRIVATE_TEST_MODE) {
     console.error(
       `\n@contentauth/c2pa-node's Linux binary needs GLIBCXX_3.4.${needed}, but Vercel's runtime (Amazon Linux 2023) stops at 3.4.29, so every result would fail to get its Content Credentials. Keep @contentauth/c2pa-node at 0.9.8 in packages/core/package.json.\n`,
     );
-    await fail(8);
+    process.exit(1);
   }
   try {
     await checkNativeLibraries();
   } catch (err) {
     console.error(`\nThe image libraries (sharp, c2pa-node) don't load on this machine: ${(err as Error).message}\n`);
-    await fail(8);
+    process.exit(1);
   }
   console.log("[deploy] image libraries load");
 }
@@ -119,9 +101,6 @@ if (migrate) {
 
 if (e.STORAGE_DRIVER === "supabase") {
   const { SupabaseStorage } = await import("../storage/supabase");
-  const result = await new SupabaseStorage().ensureBucket().catch(async (err) => {
-    console.error(err);
-    return fail(9);
-  });
+  const result = await new SupabaseStorage().ensureBucket();
   console.log(`[deploy] storage bucket "${e.SUPABASE_STORAGE_BUCKET}" ${result === "created" ? "created (private)" : "is ready"}`);
 }
