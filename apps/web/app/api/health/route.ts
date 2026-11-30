@@ -23,6 +23,10 @@ export async function GET() {
     else if (e.ALLOW_MOCK_DRIVERS_IN_PRODUCTION) body.demo = true;
     body.problems = e.NODE_ENV === "production" ? productionProblems(e) : [];
     if (!body.problems.length) {
+      const { modelSetupProblems } = await import("@app/core/models/catalog");
+      body.problems.push(...modelSetupProblems(e));
+    }
+    if (!body.problems.length) {
       const { getPool } = await import("@app/core/db/client");
       try {
         await getPool().query("select 1");

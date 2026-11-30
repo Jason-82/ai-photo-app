@@ -143,6 +143,32 @@ What a few of these do:
 - `C2PA_DEV_CERTS=true` signs Content Credentials with a throwaway certificate, so files show as "untrusted signer".
 - `ENABLE_EXPERIMENTAL_COREPACK=1` makes Vercel use the exact pnpm version in `package.json`.
 
+### Private test mode: real AI, only for you
+
+To see real AI photos before setting up every service, keep the demo variables and add these:
+
+```
+PRIVATE_TEST_MODE=true
+FAL_KEY=<your fal API key>
+PRIMARY_MODEL=nano-banana-2.1@fal
+FALLBACK_MODEL=seedream-5.5@fal
+CUTOUT_DRIVER=fal
+CANDIDATES_PER_BATCH=4
+BATCH_DEADLINE_MS=90000
+```
+
+- **Who can use it:** only the addresses in `ADMIN_EMAILS` can sign in. Everyone else sees "This app is in private testing."
+- **The models:**
+  - Nano Banana 2.1 (Google, through fal) has the strongest published evidence for keeping a person's likeness.
+  - Seedream 5.5 (ByteDance, through fal) takes over if fal can't reach Google's model.
+  - BiRefNet on fal does the background removal for "Keep me exact".
+- **Still stand-ins:** the selfie and face checks, the scene writer and payments. So results aren't filtered for likeness or quality yet, and checkout credits are free.
+- **Cost:** each request makes 4 images for about $0.26 on your fal account. The last two lines keep it to 4 images and allow up to 90 seconds for them; remove them later.
+- **Privacy:** the app asks fal not to store photos or results and to make nothing public.
+- **Other models to try:** set `PRIMARY_MODEL` to `kling-image-4@fal`, `gpt-image-2.6-flare@fal` or `seedream-5.5@fal`, then redeploy.
+
+Upload fresh photos after switching: photos uploaded in demo mode were cut out by the stand-in.
+
 ### Going live: real providers
 
 Choosing and checking the image model takes some command-line work that the deploy itself doesn't need:
@@ -157,10 +183,10 @@ Delete `ALLOW_MOCK_DRIVERS_IN_PRODUCTION` and `C2PA_DEV_CERTS`, then add:
 
 | Service | Variables |
 |---|---|
-| Image model | `PRIMARY_MODEL` (and `FALLBACK_MODEL`) from the bake-off, plus that provider's key, e.g. `GEMINI_API_KEY` |
+| Image model | `PRIMARY_MODEL` (and `FALLBACK_MODEL`), for example `nano-banana-2.1@fal` and `seedream-5.5@fal` with `FAL_KEY` |
 | Face checks and liveness (AWS Rekognition) | `FACE_DRIVER=rekognition`, `LIVENESS_DRIVER=rekognition`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION=us-east-1`, `LIVENESS_IDENTITY_POOL_ID` |
 | Scene writer and quality judge | `LLM_DRIVER=claude`, `ANTHROPIC_API_KEY` |
-| Background removal | `CUTOUT_DRIVER=fal`, `FAL_KEY` (the Python service in `services/cutout` needs a GPU host, not Vercel) |
+| Background removal | `CUTOUT_DRIVER=fal` with the same `FAL_KEY` (the Python service in `services/cutout` needs a GPU host, not Vercel) |
 | Payments | `PAYMENTS_DRIVER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`; webhook URL `https://<your domain>/api/webhooks/stripe` |
 | Content Credentials | `C2PA_CERT_PEM` and `C2PA_KEY_PEM`: the certificate chain and private key from a CA on the C2PA trust list, plus `C2PA_TSA_URL` |
 

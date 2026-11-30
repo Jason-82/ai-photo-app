@@ -293,6 +293,19 @@ describe("migrations", () => {
   });
 });
 
+describe("model settings", () => {
+  it("catch an unknown model key or a missing provider key before the first photo", async () => {
+    const { modelSetupProblems } = await import("../src/models/catalog");
+    const e = readEnv();
+    expect(modelSetupProblems({ ...e, PRIMARY_MODEL: "nano-banana-2.1@fal", FAL_KEY: undefined })).toEqual([
+      "PRIMARY_MODEL=nano-banana-2.1@fal needs FAL_KEY",
+    ]);
+    expect(modelSetupProblems({ ...e, PRIMARY_MODEL: "nano-banana-2.1@fal", FAL_KEY: "k", CUTOUT_DRIVER: "fal" })).toEqual([]);
+    expect(modelSetupProblems({ ...e, PRIMARY_MODEL: "nano-banana-21@fal" }).join("\n")).toMatch(/isn't a model the app knows/);
+    expect(modelSetupProblems({ ...e, CUTOUT_DRIVER: "fal", FAL_KEY: undefined })).toEqual(["CUTOUT_DRIVER=fal needs FAL_KEY"]);
+  });
+});
+
 describe("private test mode", () => {
   it("lets only the people in ADMIN_EMAILS use the app", async () => {
     const { mayUseApp } = await import("../src/users");

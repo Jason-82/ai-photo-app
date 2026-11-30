@@ -2,12 +2,12 @@ import sharp from "sharp";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { getModel } from "../src/models/catalog";
 import { BytePlusDriver } from "../src/models/drivers/byteplus";
-import { FalDriver } from "../src/models/drivers/fal";
+import { FalDriver, fitSize } from "../src/models/drivers/fal";
 import { GeminiDriver } from "../src/models/drivers/gemini";
 import { OpenAIDriver, openaiSize } from "../src/models/drivers/openai";
 import { OpenRouterDriver } from "../src/models/drivers/openrouter";
 import { XaiDriver } from "../src/models/drivers/xai";
-import type { GenerateRequest } from "../src/models/types";
+import { type GenerateRequest, ProviderBlockedError } from "../src/models/types";
 import { setEnv } from "./helpers";
 
 let png: Buffer;
@@ -86,6 +86,120 @@ describe("provider drivers send the documented request shapes", () => {
     const body = JSON.parse(String(calls[0]!.init!.body));
     expect(body.image_size).toEqual({ width: 1640, height: 2048 });
     expect(body.resolution).toBeUndefined();
+  });
+
+  it("fal: keeps users' photos out of fal's storage and pins the model", async () => {
+    respond((url) => {
+      if (url.endsWith("/edit"))
+        return {
+          request_id: "r1",
+          status_url: "https://queue.fal.run/x/requests/r1/status",
+          response_url: "https://queue.fal.run/x/requests/r1",
+        };
+      if (url.endsWith("/status")) return { status: "COMPLETED" };
+      return { images: [{ url: `data:image/png;base64,${b64}` }] };
+    });
+    await new FalDriver().generate(getModel("nano-banana-2.1@fal"), req());
+    const headers = calls[0]!.init!.headers as Record<string, string>;
+    expect(headers["x-fal-store-io"]).toBe("0");
+    expect(headers["x-app-fal-disable-fallback"]).toBe("true");
+    expect(JSON.parse(headers["x-fal-object-lifecycle-preference"]!)).toEqual({ expiration_duration_seconds: 3600 });
+    const body = JSON.parse(String(calls[0]!.init!.body));
+    expect(body.sync_mode).toBe(true);
+    expect(body.safety_tolerance).toBe("3");
+    // Status and result calls carry the key too.
+    expect((calls[1]!.init!.headers as Record<string, string>).authorization).toBe("Key k");
+  });
+
+  it("fal: a refusal on the result URL is a block, not an error to retry on the fallback model", async () => {
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      if (String(url).endsWith("/edit"))
+        return Response.json({
+          request_id: "r",
+          status_url: "https://queue.fal.run/x/requests/r/status",
+          response_url: "https://queue.fal.run/x/requests/r",
+        });
+      if (String(url).endsWith("/status")) return Response.json({ status: "COMPLETED" });
+      return Response.json({ detail: [{ type: "content_policy_violation", msg: "flagged", loc: ["body"] }] }, { status: 422 });
+    });
+    await expect(new FalDriver().generate(getModel("nano-banana-2.1@fal"), req())).rejects.toBeInstanceOf(ProviderBlockedError);
+  });
+
+  it("fal: an aborted call cancels the job so a queued request is never run or billed", async () => {
+    const controller = new AbortController();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      if (String(url).endsWith("/edit"))
+        return Response.json({
+          request_id: "r",
+          status_url: "https://queue.fal.run/x/requests/r/status",
+          response_url: "https://queue.fal.run/x/requests/r",
+          cancel_url: "https://queue.fal.run/x/requests/r/cancel",
+        });
+      if (String(url).endsWith("/status")) {
+        controller.abort(new Error("batch deadline"));
+        return Response.json({ status: "IN_QUEUE" });
+      }
+      return Response.json({});
+    });
+    await expect(new FalDriver().generate(getModel("nano-banana-2.1@fal"), req({ signal: controller.signal }))).rejects.toThrow();
+    const cancel = calls.find((c) => c.url.endsWith("/cancel"));
+    expect(cancel?.init?.method).toBe("PUT");
+  });
+
+  it("fal: shapes each model's size and fields to its schema", async () => {
+    const bodyFor = async (key: string, over: Partial<GenerateRequest> = {}) => {
+      calls.length = 0;
+      respond((url) =>
+        url.endsWith("/status")
+          ? { status: "COMPLETED" }
+          : url.includes("/requests/")
+            ? { images: [{ url: `data:image/png;base64,${b64}` }] }
+            : {
+                request_id: "r",
+                status_url: "https://queue.fal.run/m/requests/r/status",
+                response_url: "https://queue.fal.run/m/requests/r",
+              },
+      );
+      await new FalDriver().generate(getModel(key), req(over));
+      return JSON.parse(String(calls[0]!.init!.body)) as Record<string, unknown>;
+    };
+    // GPT Image 2.6: sides in multiples of 16, no seed field, medium quality.
+    const gpt = await bodyFor("gpt-image-2.6-flare@fal");
+    expect(gpt.image_size).toEqual({ width: 1648, height: 2048 });
+    expect(gpt.seed).toBeUndefined();
+    expect(gpt.quality).toBe("medium");
+    // Kling Image 4.0: no 1K and no 4:5, so it asks for 2K and 3:4; no seed or output_format.
+    const kling = await bodyFor("kling-image-4@fal", { size: { aspect: "4:5", resolution: "1K" } });
+    expect(kling).toMatchObject({ resolution: "2K", aspect_ratio: "3:4" });
+    expect(kling.seed).toBeUndefined();
+    expect(kling.output_format).toBeUndefined();
+    // FLUX 3 wants lower-case resolutions and has no num_images.
+    const flux = await bodyFor("flux-3-image@fal");
+    expect(flux.resolution).toBe("2k");
+    expect(flux.num_images).toBeUndefined();
+    // Seedream's minimum is 921,600 pixels, so a 1K 4:5 request is scaled up.
+    const seed1k = (await bodyFor("seedream-5.5@fal", { size: { aspect: "4:5", resolution: "1K" } })).image_size as {
+      width: number;
+      height: number;
+    };
+    expect(seed1k.width * seed1k.height).toBeGreaterThanOrEqual(921_600);
+    expect(Math.abs(seed1k.width / seed1k.height - 0.8)).toBeLessThan(0.01);
+    // MAI 2.7: each side at least 768, at most 4,194,304 pixels, multiples of 16.
+    const mai = (await bodyFor("mai-image-2.7@fal")).image_size as { width: number; height: number };
+    expect(mai.width % 16).toBe(0);
+    expect(mai.width * mai.height).toBeLessThanOrEqual(4_194_304);
+  });
+
+  it("fal: fitSize keeps the aspect while meeting limits", () => {
+    expect(fitSize(1640, 2048)).toEqual({ width: 1640, height: 2048 });
+    expect(fitSize(1640, 2048, { multipleOf: 16 })).toEqual({ width: 1648, height: 2048 });
+    const small = fitSize(576, 1024, { minPixels: 655_360, multipleOf: 16 });
+    expect(small.width * small.height).toBeGreaterThanOrEqual(655_360);
+    const big = fitSize(3280, 4096, { maxPixels: 4_194_304, multipleOf: 16 });
+    expect(big.width * big.height).toBeLessThanOrEqual(4_194_304);
+    expect(fitSize(816, 1024, { minSide: 768, multipleOf: 16 }).width).toBeGreaterThanOrEqual(768);
   });
 
   it("OpenRouter: FLUX 3 uses /api/v1/images with input_references", async () => {

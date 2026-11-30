@@ -18,7 +18,8 @@ const vercelEnv = process.env.VERCEL_ENV;
 const isProductionBuild = vercelEnv ? vercelEnv === "production" : e.NODE_ENV === "production";
 const migrate = isProductionBuild || process.env.MIGRATE_ON_BUILD === "true";
 
-const problems = productionProblems({ ...e, NODE_ENV: "production" });
+const { modelSetupProblems } = await import("../models/catalog");
+const problems = [...productionProblems({ ...e, NODE_ENV: "production" }), ...modelSetupProblems(e)];
 if (problems.length) {
   console.error("\nThis deployment isn't configured yet. Add these in Vercel (Settings, Environment Variables), then redeploy:\n");
   for (const p of problems) console.error(`  - ${p}`);

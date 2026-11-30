@@ -69,6 +69,14 @@ export interface ModelSpec {
    * none = the model follows the input image.
    */
   sizeStyle?: "resolution_aspect" | "image_size_wh" | "none";
+  /** resolution_aspect: the provider's own value for each resolution, where it differs (e.g. "2k"). */
+  resolutionValues?: Partial<Record<Resolution, string>>;
+  /** resolution_aspect: an aspect to request instead when the model lacks one; the pipeline crops to the real aspect. */
+  aspectFallback?: Partial<Record<Aspect, string>>;
+  /** image_size_wh: the provider's size rules. Sizes are scaled into range, then rounded to multipleOf (if set). */
+  sizeLimits?: { multipleOf?: number; minPixels?: number; maxPixels?: number; minSide?: number; maxSide?: number };
+  /** Request fields this endpoint doesn't take (some reject unknown fields). */
+  omitFields?: ("seed" | "num_images" | "output_format")[];
   /** OpenRouter only: the dedicated images endpoint or chat completions with image output. */
   apiStyle?: "images" | "chat";
   /**

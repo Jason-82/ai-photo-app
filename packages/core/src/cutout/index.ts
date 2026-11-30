@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import type { FaceBox } from "../db/schema";
 import { env } from "../env";
+import { falHeaders } from "../models/drivers/fal";
 import { fetchImage, getJson, postJson, sleep, toDataUri } from "../models/drivers/http";
 import { type CallContext, tracked } from "../telemetry";
 
@@ -56,23 +57,35 @@ class HttpCutout implements CutoutService {
   }
 }
 
-/** A hosted BiRefNet endpoint on fal.ai. */
+/** A hosted BiRefNet endpoint on fal.ai, with the same privacy headers as image generation. */
 class FalCutout implements CutoutService {
   readonly provider = "birefnet-fal";
   async cutout(image: Buffer): Promise<Buffer> {
     const key = env().FAL_KEY;
     if (!key) throw new Error("FAL_KEY is not set");
-    const headers = { authorization: `Key ${key}` };
-    const submit = await postJson<{ status_url: string; response_url: string }>(
+    const headers = falHeaders(key);
+    const submit = await postJson<{ status_url: string; response_url: string; cancel_url?: string }>(
       "fal",
       `https://queue.fal.run/${env().CUTOUT_FAL_ENDPOINT}`,
-      { image_url: toDataUri(image, "image/jpeg"), model: "Portrait", output_format: "png", refine_foreground: true },
+      {
+        image_url: toDataUri(image, "image/jpeg"),
+        model: "Portrait",
+        output_format: "png",
+        refine_foreground: true,
+        // Inline result instead of a public CDN file.
+        sync_mode: true,
+      },
       headers,
     );
-    for (let i = 0; i < 120; i++) {
+    let done = false;
+    for (let i = 0; i < 120 && !done; i++) {
       const s = await getJson<{ status: string }>("fal", submit.status_url, headers);
-      if (s.status === "COMPLETED") break;
-      await sleep(500);
+      done = s.status === "COMPLETED";
+      if (!done) await sleep(500);
+    }
+    if (!done) {
+      if (submit.cancel_url) void fetch(submit.cancel_url, { method: "PUT", headers }).catch(() => {});
+      throw new Error("fal BiRefNet didn't finish within 60 seconds");
     }
     const out = await getJson<{ image?: { url: string } }>("fal", submit.response_url, headers);
     if (!out.image?.url) throw new Error("fal BiRefNet returned no image");
