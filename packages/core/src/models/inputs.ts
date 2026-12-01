@@ -27,8 +27,8 @@ export async function fitInputs(spec: ModelSpec, req: GenerateRequest): Promise<
   const all = [...(base ? [base] : []), ...references];
   const total = all.reduce((s, i) => s + i.width * i.height, 0);
   if (!spec.maxInputPixels || total <= spec.maxInputPixels) return { ...req, base, references };
-  // A little under the cap, so rounding in the provider's own count can't tip it over.
-  const factor = Math.sqrt((spec.maxInputPixels * 0.97) / total);
+  // Sizes are rounded down, so the scaled total stays within the cap.
+  const factor = Math.sqrt(spec.maxInputPixels / total);
   return {
     ...req,
     base: base ? await scaled(base, factor) : undefined,

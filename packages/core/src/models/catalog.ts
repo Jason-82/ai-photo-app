@@ -144,8 +144,9 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
     // $0.03 for the first output megapixel plus $0.015 for every other megapixel of output and input, rounded up:
     // about $0.075 for a 2K output and $0.015 per started megapixel of each reference photo ($0.045 for a full one).
     pricing: { perImage: { "1K": 0.03, "2K": 0.075 }, perInputImage: 0.045, perInputMegapixel: 0.015 },
-    // fal: "up to 9 reference images (9 MP total input)". fitInputs scales the photos down together to fit.
-    maxInputPixels: 9_000_000,
+    // fal: "up to 9 reference images (9 MP total input)". Three full-size photos, exactly 9 × 1024² pixels, work in
+    // production, so that is the cap; fitInputs scales larger sets down together to fit.
+    maxInputPixels: 9 * 1024 * 1024,
     sizeStyle: "image_size_wh",
     sizeLimits: { multipleOf: 16, maxPixels: 4_194_304 },
     omitFields: ["num_images"],

@@ -301,6 +301,13 @@ describe("the images each model is sent", () => {
     // Each is now about 1.4 MP, billed as 2 started megapixels at $0.015.
     expect(estimateCost(flux2, fitted)).toBeCloseTo(0.075 + 6 * 2 * 0.015);
 
+    // Three full-size photos (2048 x 1536) sit exactly at the cap, as in the requests already compared: untouched.
+    const full = await sharp({ create: { width: 2048, height: 1536, channels: 3, background: "#777" } })
+      .jpeg()
+      .toBuffer();
+    const three = await fitInputs(flux2, request(Array(3).fill({ ...ref, data: full })));
+    expect(three.references.every((r) => r.data === full)).toBe(true);
+
     // A model without a cap gets the same files, untouched.
     const nano = await fitInputs(getModel("nano-banana-2.1@fal"), request(Array(6).fill(ref)));
     expect(nano.references.every((r) => r.data === data)).toBe(true);
