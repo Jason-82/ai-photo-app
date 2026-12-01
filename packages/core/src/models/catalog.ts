@@ -142,8 +142,11 @@ export const DEFAULT_CATALOG: ModelSpec[] = [
     maxPerCall: 1,
     resolutions: ["1K", "2K"],
     // $0.03 for the first output megapixel plus $0.015 for every other megapixel of output and input, rounded up:
-    // about $0.075 for a 2K output and $0.045 for each 3-megapixel reference photo.
-    pricing: { perImage: { "1K": 0.03, "2K": 0.075 }, perInputImage: 0.045 },
+    // about $0.075 for a 2K output and $0.015 per started megapixel of each reference photo ($0.045 for a full one).
+    pricing: { perImage: { "1K": 0.03, "2K": 0.075 }, perInputImage: 0.045, perInputMegapixel: 0.015 },
+    // fal: "up to 9 reference images (9 MP total input)". Three full-size photos, exactly 9 × 1024² pixels, work in
+    // production, so that is the cap; fitInputs scales larger sets down together to fit.
+    maxInputPixels: 9 * 1024 * 1024,
     sizeStyle: "image_size_wh",
     sizeLimits: { multipleOf: 16, maxPixels: 4_194_304 },
     omitFields: ["num_images"],
@@ -354,6 +357,33 @@ export function compareModelKeys(e: Pick<Env, "COMPARE_MODELS"> = env()): string
   return e.COMPARE_MODELS.split(",")
     .map((k) => k.trim())
     .filter(Boolean);
+}
+
+/** A model's display name, or its key when the catalog no longer has it (old requests). */
+export function modelLabel(key: string): string {
+  try {
+    return getModel(key).label;
+  } catch {
+    return key;
+  }
+}
+
+/**
+ * Compare mode as the Generate screen describes it to admins: each model and how many pictures of a
+ * batch it makes (pictures take turns, so the first models get one more when the batch doesn't divide
+ * evenly). Null when compare mode is off.
+ */
+export function comparePlan(
+  picturesPerBatch: number,
+  e: Pick<Env, "COMPARE_MODELS"> = env(),
+): { key: string; label: string; pictures: number }[] | null {
+  const keys = compareModelKeys(e);
+  if (!keys.length) return null;
+  return keys.map((key, i) => ({
+    key,
+    label: modelLabel(key),
+    pictures: Math.floor(picturesPerBatch / keys.length) + (i < picturesPerBatch % keys.length ? 1 : 0),
+  }));
 }
 
 export function modelSetupProblems(e: Env = env()): string[] {

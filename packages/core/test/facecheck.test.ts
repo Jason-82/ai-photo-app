@@ -17,11 +17,11 @@ import { type CompanionSettings, requests, results, users } from "../src/db/sche
 import { type Env, productionProblems, readEnv, rootPath } from "../src/env";
 import { addVisibleMark, visibleMarkSvg } from "../src/images/mark";
 import { readLabel } from "../src/labeler/c2pa";
-import { getModel, modelSetupProblems, resetCatalogForTests } from "../src/models/catalog";
+import { comparePlan, getModel, modelLabel, modelSetupProblems, resetCatalogForTests } from "../src/models/catalog";
 import { downloadResult } from "../src/pipeline/deliver";
 import { assertFaceChecksAllowed, cropAroundFace, resetFaceCheckAccessForTests, verifiedPhotoReferences } from "../src/pipeline/likeness";
 import { createRequest } from "../src/pipeline/requests";
-import { generateRequestFor, runRequest, sceneFromPreset } from "../src/pipeline/run";
+import { generateRequestFor, pictureMoment, runRequest, sceneFromPreset } from "../src/pipeline/run";
 import { scoreCandidate } from "../src/pipeline/score";
 import { clampPassMark, defaultPassMark, pipelineSettings } from "../src/pipeline/settings";
 import { processUpload, runCutout } from "../src/pipeline/uploads";
@@ -303,7 +303,9 @@ describe("prompts that keep the person's face", () => {
     const companions: CompanionSettings = { ...alone, count: 2, ages: "20s to 30s", mood: "smiling" };
     const scene = { ...sceneFromPreset(TOKYO, { mode: "reimagine", companions }), tags: [] };
     const prompt = buildPrompt({ kind: "generate", mode: "reimagine", scene, outfit: "keep", companions, aspect: "4:5", resolution: "2K" });
-    expect(prompt).toMatch(/Person: relaxed and natural, part of the group, with a soft, natural smile \(no wide, toothy grin/);
+    expect(prompt).toMatch(/Person: relaxed and natural, part of the group, with a soft, closed-mouth smile/);
+    // Naming the grin, even after "no", got one drawn.
+    expect(prompt).not.toMatch(/grin|tooth|teeth/i);
     expect(prompt).not.toMatch(/Person:[^\n]*\b(smiling|standing)\b/);
     expect(prompt).toMatch(/keep their exact face shape and proportions/);
     expect(prompt).toMatch(/Don't make their face rounder, slimmer, younger, smoother or more symmetrical/);
@@ -318,9 +320,11 @@ describe("prompts that keep the person's face", () => {
     expect(new Set(solo).size).toBe(6);
     expect(momentFor(group, 6)).toBe(moments[0]);
     for (const m of [...moments, ...solo]) {
-      expect(m).toMatch(/face toward the camera, clearly visible and in focus, with a soft, natural smile$/);
+      expect(m).toMatch(/face toward the camera, clearly visible and in focus, with a soft, closed-mouth smile$/);
       // Laughs, glances and turned heads cost likeness; streets, benches and walls aren't in every scene.
       expect(m).not.toMatch(/laugh|smiling|grin|glanc|off camera|pointing|street|bench|wall|walking|mid-stride/);
+      // Leaning needs something to lean on, and a scene without it gets a person leaning on air.
+      expect(m).not.toMatch(/something nearby|\blean(s|ing)? (on|against)\b|\b(resting|sitting|perched|propped)\b/);
     }
     expect(moments.some((m) => m?.includes("the companions"))).toBe(true);
   });
@@ -349,6 +353,11 @@ describe("prompts that keep the person's face", () => {
     const exact = { cutout: Buffer.alloc(1), rect: {}, canvas: {}, base: Buffer.alloc(1), mask: Buffer.alloc(1) };
     expect(prompt({ ...req, mode: "exact" }, { scene: scene("preset"), exact })).toBe("P");
     expect(prompt({ ...req, kind: "refine" }, { scene: scene("preset"), refineBase: Buffer.alloc(1) })).toBe("P");
+    // The same rule decides the moment saved for the admin panel.
+    expect(pictureMoment(req, { scene: scene("preset") } as never, 2)).toBe(momentFor(companions, 2));
+    expect(pictureMoment(req, { scene: scene("llm") } as never, 2)).toBeNull();
+    expect(pictureMoment(req, { scene: scene("preset"), exact } as never, 2)).toBeNull();
+    expect(pictureMoment({ ...req, kind: "refine" }, { scene: scene("preset"), refineBase: Buffer.alloc(1) } as never, 2)).toBeNull();
   });
 });
 
@@ -366,6 +375,11 @@ describe("comparing models (COMPARE_MODELS)", () => {
       const first = review!.candidates.filter((c) => c.batch === 1);
       expect(first.map((c) => c.model)).toEqual(["mock", "mock-b", "mock", "mock-b", "mock", "mock-b"]);
       expect(first.find((c) => c.model === "mock-b")?.modelLabel).toBe("Second mock");
+      // Each picture's moment is saved, and the two models share each one so they compare fairly.
+      const { companions } = await reload(admin.req.id);
+      const m = (i: number) => momentFor(companions, i);
+      expect(first.map((c) => c.moment)).toEqual([m(0), m(0), m(1), m(1), m(2), m(2)]);
+      expect(m(0)).not.toBeNull();
 
       const other = await newRequest();
       await runRequest(other.req.id);
@@ -375,6 +389,23 @@ describe("comparing models (COMPARE_MODELS)", () => {
       setEnv({ MODEL_CATALOG_FILE: undefined, COMPARE_MODELS: undefined });
       resetCatalogForTests();
     }
+  });
+
+  it("tells admins on the Generate step which models a request compares and how many pictures each makes", () => {
+    expect(comparePlan(6, { COMPARE_MODELS: "" })).toBeNull();
+    expect(comparePlan(6, { COMPARE_MODELS: "nano-banana-2.1@fal, flux-2-pro@fal, flux-3-image@fal" })).toEqual([
+      { key: "nano-banana-2.1@fal", label: "Nano Banana 2.1 (fal)", pictures: 2 },
+      { key: "flux-2-pro@fal", label: "FLUX.2 [pro] (fal)", pictures: 2 },
+      { key: "flux-3-image@fal", label: "FLUX 3 Image (fal)", pictures: 2 },
+    ]);
+    // Pictures take turns, so the first models get the extra ones; an unknown key shows as itself.
+    const uneven = comparePlan(6, { COMPARE_MODELS: "mock,flux-9@fal,flux-2-pro@fal,flux-3-image@fal" })!;
+    expect(uneven.map((m) => [m.label, m.pictures])).toEqual([
+      [modelLabel("mock"), 2],
+      ["flux-9@fal", 2],
+      ["FLUX.2 [pro] (fal)", 1],
+      ["FLUX 3 Image (fal)", 1],
+    ]);
   });
 
   it("names a compared model the app doesn't know, or one missing its key, before deploying", () => {

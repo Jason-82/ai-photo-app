@@ -21,9 +21,12 @@ import { primaryModel } from "../models/catalog";
 import { QUEUES } from "../queue";
 import { getStorage } from "../storage";
 import { assertActive, getUser } from "../users";
+import { MAX_PHOTOS_PER_REQUEST } from "./limits";
 import { passMarkFor } from "./settings";
 
 export const TERMINAL_STATUSES: RequestStatus[] = ["complete", "partial", "failed", "refused"];
+
+export { MAX_PHOTOS_PER_REQUEST };
 
 export const CompanionSchema = z.object({
   count: z.number().int().min(0).max(MAX_COMPANIONS),
@@ -36,7 +39,7 @@ export const CompanionSchema = z.object({
 
 export const CreateRequestSchema = z
   .object({
-    uploadIds: z.array(z.string().uuid()).min(1).max(3),
+    uploadIds: z.array(z.string().uuid()).min(1).max(MAX_PHOTOS_PER_REQUEST),
     presetId: z.string().max(64).optional().nullable(),
     userText: z.string().trim().max(400).optional().nullable(),
     mode: z.enum(["exact", "reimagine"]),

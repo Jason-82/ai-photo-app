@@ -329,6 +329,8 @@ export const candidates = pgTable(
     idx: integer("idx").notNull(),
     seed: integer("seed").notNull(),
     model: text("model").notNull(),
+    /** The candid moment added to this picture's prompt (Reimagine only), shown to admins next to its score. */
+    moment: text("moment"),
     status: text("status").$type<CandidateStatus>().notNull().default("generating"),
     imageKey: text("image_key"),
     /** The provider's file as returned, kept so its own C2PA credentials can be carried forward. */

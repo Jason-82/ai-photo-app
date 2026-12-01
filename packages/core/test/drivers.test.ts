@@ -7,7 +7,8 @@ import { GeminiDriver } from "../src/models/drivers/gemini";
 import { OpenAIDriver, openaiSize } from "../src/models/drivers/openai";
 import { OpenRouterDriver } from "../src/models/drivers/openrouter";
 import { XaiDriver } from "../src/models/drivers/xai";
-import { type GenerateRequest, ProviderBlockedError } from "../src/models/types";
+import { fitInputs } from "../src/models/inputs";
+import { estimateCost, type GenerateRequest, ProviderBlockedError } from "../src/models/types";
 import { setEnv } from "./helpers";
 
 let png: Buffer;
@@ -276,5 +277,49 @@ describe("provider drivers send the documented request shapes", () => {
     const body = JSON.parse(String(calls[0]!.init!.body));
     expect(body).toMatchObject({ model: "grok-imagine-image-2.0", aspect_ratio: "3:4", resolution: "2k", n: 1 });
     expect(body.prompt).toContain("<IMAGE_0>");
+  });
+});
+
+describe("the images each model is sent", () => {
+  const photo = () =>
+    sharp({ create: { width: 1536, height: 1152, channels: 3, background: "#777" } })
+      .jpeg()
+      .toBuffer();
+  const request = (references: GenerateRequest["references"], base?: GenerateRequest["base"]) =>
+    ({ mode: "reimagine", references, base, prompt: "p", size: { aspect: "4:5", resolution: "2K" }, count: 1 }) as GenerateRequest;
+
+  it("scales the photos down together to fit FLUX.2 [pro]'s 9 MP input cap, and prices each by its size", async () => {
+    const data = await photo();
+    const ref = { data, mimeType: "image/jpeg" as const, role: "identity" as const };
+    const flux2 = getModel("flux-2-pro@fal");
+    // 6 photos of 1536 x 1152 are 10.6 MP: over the cap.
+    const fitted = await fitInputs(flux2, request(Array(6).fill(ref)));
+    expect(fitted.references).toHaveLength(6);
+    const total = fitted.references.reduce((s, r) => s + r.width! * r.height!, 0);
+    expect(total).toBeLessThanOrEqual(flux2.maxInputPixels!);
+    for (const r of fitted.references) expect((await sharp(r.data).metadata()).width).toBe(r.width);
+    // Each is now about 1.4 MP, billed as 2 started megapixels at $0.015.
+    expect(estimateCost(flux2, fitted)).toBeCloseTo(0.075 + 6 * 2 * 0.015);
+
+    // Three full-size photos (2048 x 1536) sit exactly at the cap, as in the requests already compared: untouched.
+    const full = await sharp({ create: { width: 2048, height: 1536, channels: 3, background: "#777" } })
+      .jpeg()
+      .toBuffer();
+    const three = await fitInputs(flux2, request(Array(3).fill({ ...ref, data: full })));
+    expect(three.references.every((r) => r.data === full)).toBe(true);
+
+    // A model without a cap gets the same files, untouched.
+    const nano = await fitInputs(getModel("nano-banana-2.1@fal"), request(Array(6).fill(ref)));
+    expect(nano.references.every((r) => r.data === data)).toBe(true);
+  });
+
+  it("sends at most a model's image limit, the picture being refined first", async () => {
+    const data = await photo();
+    const ref = { data, mimeType: "image/jpeg" as const, role: "identity" as const };
+    const base = { data: await sharp(data).png().toBuffer(), mimeType: "image/png" as const, role: "base" as const };
+    const five = { ...getModel("nano-banana-2.1@fal"), maxInputImages: 5 };
+    const fitted = await fitInputs(five, request(Array(6).fill(ref), base));
+    expect(fitted.base?.data).toBe(base.data);
+    expect(fitted.references).toHaveLength(4);
   });
 });

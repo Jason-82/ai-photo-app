@@ -84,21 +84,41 @@ function Chip({
   );
 }
 
+/** Admins only, when COMPARE_MODELS is set: each compared model and how many pictures it makes. */
+type ComparePlan = { key: string; label: string; pictures: number }[];
+
+function CompareNote({ plan }: { plan: ComparePlan }) {
+  const even = plan.every((m) => m.pictures === plan[0]!.pictures);
+  const names = plan.map((m) => (even ? m.label : `${m.label} (${m.pictures})`));
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return (
+    <p className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">
+      <span className="font-semibold">Admins only:</span>{" "}
+      {plan.length === 1
+        ? `your pictures use ${list} (set by COMPARE_MODELS).`
+        : `this compares ${plan.length} models${even ? `, ${plan[0]!.pictures} pictures each` : ""}: ${list}. There's nothing to pick; under each photo you'll see which model made it and its face score.`}
+    </p>
+  );
+}
+
 export function CreateWizard(props: {
   credits: number;
   cost: number;
   initialPreset: string | null;
   presets: Preset[];
   uploads: Upload[];
+  /** How many photos one request can use (MAX_PHOTOS_PER_REQUEST). */
+  maxPhotos: number;
   options: Options;
+  compare?: ComparePlan | null;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [uploads, setUploads] = useState<Upload[]>(props.uploads);
-  // Up to 3 of the user's photos start selected: more references keep their face closer to the real one.
+  // Up to maxPhotos of the user's photos start selected: more references keep their face closer to the real one.
   const [draft, setDraft] = useState<Draft>(() => ({
     ...defaultDraft(props.initialPreset),
-    selected: props.uploads.slice(0, 3).map((u) => u.id),
+    selected: props.uploads.slice(0, props.maxPhotos).map((u) => u.id),
   }));
   const [uploading, setUploading] = useState(0);
   const [messages, setMessages] = useState<{ tone: "danger" | "ok"; text: string }[]>([]);
@@ -111,7 +131,7 @@ export function CreateWizard(props: {
       const saved = sessionStorage.getItem(DRAFT_KEY);
       if (saved) {
         const d = JSON.parse(saved) as Draft;
-        const kept = d.selected.filter((id) => props.uploads.some((u) => u.id === id));
+        const kept = d.selected.filter((id) => props.uploads.some((u) => u.id === id)).slice(0, props.maxPhotos);
         setDraft((cur) => ({
           ...cur,
           ...d,
@@ -120,7 +140,7 @@ export function CreateWizard(props: {
         }));
       }
     } catch {}
-  }, [props.initialPreset, props.uploads]);
+  }, [props.initialPreset, props.uploads, props.maxPhotos]);
   useEffect(() => {
     try {
       sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -145,7 +165,7 @@ export function CreateWizard(props: {
   async function onFiles(files: FileList | null) {
     if (!files?.length) return;
     setMessages([]);
-    for (const file of Array.from(files).slice(0, 3)) {
+    for (const file of Array.from(files).slice(0, props.maxPhotos)) {
       setUploading((n) => n + 1);
       try {
         const form = new FormData();
@@ -154,8 +174,11 @@ export function CreateWizard(props: {
         const data = await readJson<{ accepted?: boolean; upload: Upload; message?: string; error?: { message?: string } }>(res);
         if (res.ok && data.accepted) {
           setUploads((u) => [data.upload, ...u]);
-          // A new photo is selected first; the oldest selection makes room when 3 are already picked.
-          setDraft((d) => ({ ...d, selected: [data.upload.id, ...d.selected.filter((s) => s !== data.upload.id)].slice(0, 3) }));
+          // A new photo is selected first; the oldest selection makes room when the most are already picked.
+          setDraft((d) => ({
+            ...d,
+            selected: [data.upload.id, ...d.selected.filter((s) => s !== data.upload.id)].slice(0, props.maxPhotos),
+          }));
           setMessages((m) => [
             ...m,
             {
@@ -241,7 +264,8 @@ export function CreateWizard(props: {
               Your photos
             </h1>
             <p className="text-[15px] text-muted">
-              Pick 1 to 3 photos of you; 3 keep your face closest. Each one is checked against your selfie.
+              Pick 1 to {props.maxPhotos} photos of you. More photos, from different angles, keep your face closer. Each one is checked
+              against your selfie.
             </p>
           </div>
           <div className="grid grid-cols-3 gap-2">
@@ -256,7 +280,7 @@ export function CreateWizard(props: {
                       update({
                         selected: on
                           ? draft.selected.filter((s) => s !== u.id)
-                          : draft.selected.length < 3
+                          : draft.selected.length < props.maxPhotos
                             ? [...draft.selected, u.id]
                             : draft.selected,
                       })
@@ -570,6 +594,7 @@ export function CreateWizard(props: {
             We'll make 6 versions, check each for likeness, quality and safety, and show you the best 4. Uses {props.cost} credit · you have{" "}
             {props.credits}.
           </p>
+          {props.compare?.length ? <CompareNote plan={props.compare} /> : null}
           {error ? <Notice tone="danger">{error}</Notice> : null}
           {props.credits < props.cost ? (
             <ButtonLink href="/credits" block>

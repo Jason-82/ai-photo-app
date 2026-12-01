@@ -10,7 +10,7 @@ import { env } from "../env";
 import { UserError } from "../errors";
 import { recordEvent } from "../events";
 import { colorMatchCutout, composeOnCanvas, editMask, pasteBack, pasteBackFace, placeCutout, type Rect } from "../images/compose";
-import { type Aspect, aspectSize, fitToAspect, type Resolution } from "../images/process";
+import { type Aspect, aspectSize, fitToAspect, forAnalysis, type Resolution } from "../images/process";
 import { readLabel } from "../labeler/c2pa";
 import { getLlm, refusalMessageFor } from "../llm";
 import { generateImages, isBlockedError } from "../models/adapter";
@@ -224,6 +224,18 @@ async function readyCutoutUpload(req: RequestRow) {
   return done.cutoutStatus === "ready" ? done : undefined;
 }
 
+/** Up to this many photos go to the image model full size (2048 pixels on the long side). */
+const FULL_SIZE_MODEL_REFERENCES = 3;
+/** Beyond that, each goes at this size, so 6 photos make about as large a request as 3 full-size ones. */
+const SMALLER_REFERENCE_EDGE = 1536;
+
+export async function modelReferences(refs: ImageInput[]): Promise<ImageInput[]> {
+  if (refs.length <= FULL_SIZE_MODEL_REFERENCES) return refs;
+  return Promise.all(
+    refs.map(async (r) => ({ ...r, data: await forAnalysis(r.data, SMALLER_REFERENCE_EDGE, 90), mimeType: "image/jpeg" as const })),
+  );
+}
+
 async function prepareInputs(
   req: RequestRow,
   selfie: Buffer,
@@ -284,7 +296,21 @@ async function prepareInputs(
       .png()
       .toBuffer();
   }
-  return { refs, faceRefs, exact, refineBase };
+  // Face checks above used the full-size photos; the model gets smaller copies when there are many.
+  return { refs: await modelReferences(refs), faceRefs, exact, refineBase };
+}
+
+/**
+ * The candid moment added to a picture's prompt, or null. Keep me exact and refinements keep the pose
+ * they start from, and the scene writer (Claude) sets the pose from the user's own words.
+ */
+export function pictureMoment(
+  req: Pick<RequestRow, "kind" | "companions">,
+  p: Pick<Prepared, "scene" | "exact" | "refineBase">,
+  index: number,
+): string | null {
+  if ((req.kind === "refine" && p.refineBase) || p.exact || p.scene.source === "llm") return null;
+  return momentFor(req.companions, index);
 }
 
 export function generateRequestFor(
@@ -331,7 +357,7 @@ export function generateRequestFor(
     };
   }
   // Each picture gets its own candid moment, unless the scene writer (Claude) set a pose from the user's words.
-  const moment = p.scene.source === "llm" ? null : momentFor(req.companions, index);
+  const moment = pictureMoment(req, p, index);
   const prompt = moment ? `${p.prompt}\n${moment}` : p.prompt;
   return { mode: "reimagine", references: p.refs, prompt, size, count: 1, seed, signal, hints };
 }
@@ -428,6 +454,8 @@ async function runBatch(
   stop?: AbortSignal,
 ) {
   // Comparing models: candidates take turns, and pictures in the same "round" share a moment so they compare fairly.
+  const perRound = Math.ceil(settings.candidatesPerBatch / models.length);
+  const momentIndex = (idx: number) => (batch - 1) * perRound + Math.floor(idx / models.length);
   const rows = await getDb()
     .insert(candidates)
     .values(
@@ -437,6 +465,7 @@ async function runBatch(
         idx: i,
         seed: randomInt(1, 2_000_000_000),
         model: models[i % models.length]!.key,
+        moment: pictureMoment(req, p, momentIndex(i)),
         status: "generating" as const,
       })),
     )
@@ -444,10 +473,8 @@ async function runBatch(
   // A batch deadline keeps the request near the 45-second target even when a provider stalls.
   const timeout = AbortSignal.timeout(settings.batchDeadlineMs);
   const deadline = stop ? AbortSignal.any([timeout, stop]) : timeout;
-  const perRound = Math.ceil(settings.candidatesPerBatch / models.length);
-  const moment = (idx: number) => (batch - 1) * perRound + Math.floor(idx / models.length);
   const settled = await Promise.allSettled(
-    rows.map((row) => produceCandidate(req, row, getModel(row.model), p, selfie, settings, deadline, moment(row.idx))),
+    rows.map((row) => produceCandidate(req, row, getModel(row.model), p, selfie, settings, deadline, momentIndex(row.idx))),
   );
   const denied = settled.find((s) => s.status === "rejected" && (s.reason as Error)?.name === "RekognitionAccessError");
   if (denied) throw (denied as PromiseRejectedResult).reason;

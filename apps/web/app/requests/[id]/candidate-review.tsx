@@ -21,6 +21,14 @@ function score(n: number): string {
   return (Math.floor(n * 100) / 100).toFixed(2);
 }
 
+/** "Moment: an arm around one of the companions, both facing the camera; the main person's…" → "an arm around one of the companions, both facing the camera". */
+function poseText(moment: string): string {
+  return moment
+    .replace(/^Moment:\s*/, "")
+    .split(";")[0]!
+    .trim();
+}
+
 function checkedByText(providers: string[]): string {
   if (!providers.length) return "faces not checked yet";
   return providers.map((p) => (p === "rekognition" ? "Amazon Rekognition" : p === "mock" ? "simulated face checks" : p)).join(" and ");
@@ -37,17 +45,20 @@ export function CandidateReview({ data }: { data: NonNullable<Awaited<ReturnType
   const byModel = new Map<string, number[]>();
   for (const c of data.candidates)
     if (c.likenessScore !== null) byModel.set(c.modelLabel, [...(byModel.get(c.modelLabel) ?? []), c.likenessScore]);
+  const modelsUsed = new Set(data.candidates.map((c) => c.model)).size;
   return (
     <Card id="face-check" className="mt-6 scroll-mt-24 space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold">Face check · admins only</h2>
         <span className="text-sm text-muted">
-          Pass mark {data.passMark} · {checkedByText(data.checkedBy)} · {data.request.modelLabel}
+          Pass mark {data.passMark} · {checkedByText(data.checkedBy)} ·{" "}
+          {modelsUsed > 1 ? `${modelsUsed} models` : (data.candidates[0]?.modelLabel ?? data.request.modelLabel)}
         </span>
       </div>
       <p className="text-xs text-muted">
-        Every picture this request made. Its face score is its best match against your selfie and your photos, from 0 to 100. To pick a pass
-        mark, find the best-scoring picture that doesn't look like you and set the mark just above it. Pictures are deleted after 24 hours.
+        Every picture this request made. Its face score is its best match against your selfie and up to 3 of your photos (the first ones you
+        picked), from 0 to 100. To pick a pass mark, find the best-scoring picture that doesn't look like you and set the mark just above
+        it. Pictures are deleted after 24 hours.
       </p>
       {byModel.size > 1 ? (
         <p className="text-sm">
@@ -99,6 +110,11 @@ export function CandidateReview({ data }: { data: NonNullable<Awaited<ReturnType
               {c.modelLabel}
               {c.harmonized ? " · blended" : ""}
             </div>
+            {c.moment ? (
+              <div className="text-muted" title={c.moment}>
+                Pose: {poseText(c.moment)}
+              </div>
+            ) : null}
             {c.error ? (
               <div className="line-clamp-2 text-danger [overflow-wrap:anywhere]" title={c.error}>
                 {c.error}

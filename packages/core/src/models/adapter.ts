@@ -10,6 +10,7 @@ import { MockDriver } from "./drivers/mock";
 import { OpenAIDriver } from "./drivers/openai";
 import { OpenRouterDriver } from "./drivers/openrouter";
 import { XaiDriver } from "./drivers/xai";
+import { fitInputs } from "./inputs";
 import {
   type DriverName,
   type GenerateRequest,
@@ -118,9 +119,11 @@ export async function generateImages(
   for (let left = req.count; left > 0; left -= spec.maxPerCall) calls.push(Math.min(left, spec.maxPerCall));
 
   const run = async (model: ModelSpec): Promise<GenerateResult> => {
+    // Per model: its own image limit, total-pixel cap and size-based pricing (the fallback may differ).
+    const fitted = await fitInputs(model, req);
     const parts = await Promise.all(
       calls.map(async (n, i) => {
-        const sub = { ...req, count: n, seed: req.seed !== undefined ? req.seed + i * 1009 : undefined };
+        const sub = { ...fitted, count: n, seed: req.seed !== undefined ? req.seed + i * 1009 : undefined };
         try {
           return await callOnce(model, sub, ctx);
         } catch (err) {

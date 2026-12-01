@@ -296,7 +296,7 @@ The Node.js version is pinned to 24.x in `apps/web/package.json`.
 
 Every push to a branch other than production gets a preview deployment behind a Vercel login.
 
-- **Migrations:** previews don't run database migrations, so an unmerged branch can never change the production schema. Production deploys do run them.
+- **Migrations:** previews don't run database migrations, so an unmerged branch can never change the production schema. Production deploys do run them. So when an update changes the database (its pull request says so), merge it before trying it: until the production deployment has updated the database, that update's preview link can fail with errors like "column … does not exist".
 - **Shared data:** with the variables set for all environments, previews use the production database and storage. That's fine while it's just you. For isolation, do both of these:
   - Create a second Supabase project for previews and set its three values for the **Preview** environment only.
   - Add `MIGRATE_ON_BUILD=true`, also for **Preview** only.
