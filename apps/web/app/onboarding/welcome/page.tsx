@@ -1,4 +1,4 @@
-import { MAX_PHOTOS_PER_REQUEST } from "@app/core/pipeline/requests";
+import { MAX_PHOTOS_PER_REQUEST } from "@app/core/pipeline/limits";
 import { ButtonLink, Card, Container, PageTitle } from "@/components/ui";
 import { requireActiveUser } from "@/lib/session";
 

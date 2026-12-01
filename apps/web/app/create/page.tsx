@@ -10,7 +10,7 @@ import { getDb } from "@app/core/db/client";
 import { presets } from "@app/core/db/schema";
 import { env } from "@app/core/env";
 import { comparePlan } from "@app/core/models/catalog";
-import { MAX_PHOTOS_PER_REQUEST } from "@app/core/pipeline/requests";
+import { MAX_PHOTOS_PER_REQUEST } from "@app/core/pipeline/limits";
 import { listUploads } from "@app/core/pipeline/uploads";
 import { getStorage } from "@app/core/storage";
 import { asc, eq } from "drizzle-orm";

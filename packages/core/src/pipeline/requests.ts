@@ -21,15 +21,12 @@ import { primaryModel } from "../models/catalog";
 import { QUEUES } from "../queue";
 import { getStorage } from "../storage";
 import { assertActive, getUser } from "../users";
+import { MAX_PHOTOS_PER_REQUEST } from "./limits";
 import { passMarkFor } from "./settings";
 
 export const TERMINAL_STATUSES: RequestStatus[] = ["complete", "partial", "failed", "refused"];
 
-/**
- * How many of their photos a user can pick for one request: more photos of the same face keep it closer.
- * A model that takes fewer images uses the first ones (each driver trims the list to its limit).
- */
-export const MAX_PHOTOS_PER_REQUEST = 6;
+export { MAX_PHOTOS_PER_REQUEST };
 
 export const CompanionSchema = z.object({
   count: z.number().int().min(0).max(MAX_COMPANIONS),

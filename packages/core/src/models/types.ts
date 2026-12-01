@@ -14,6 +14,9 @@ export type ImageInput = {
   data: Buffer;
   mimeType: "image/png" | "image/jpeg";
   role: "identity" | "base" | "companion_sheet";
+  /** Pixel size, when known (fitInputs sets it before each call). */
+  width?: number;
+  height?: number;
 };
 
 /** The spec's adapter interface: generate(mode, references, prompt, size, count). */
@@ -60,7 +63,14 @@ export interface ModelSpec {
   /** Most outputs one call can return (the adapter fans out above this). */
   maxPerCall: number;
   resolutions: Resolution[];
-  pricing: { perImage: Partial<Record<Resolution, number>>; perInputImage?: number };
+  pricing: {
+    perImage: Partial<Record<Resolution, number>>;
+    perInputImage?: number;
+    /** Providers that bill inputs by size: per started megapixel (1024 × 1024) of each input image. */
+    perInputMegapixel?: number;
+  };
+  /** Most input pixels one call accepts, all images together; inputs are scaled down to fit (see fitInputs). */
+  maxInputPixels?: number;
   /** Extra JSON merged into the provider request body (provider-specific knobs). */
   extraBody?: Record<string, unknown>;
   /**
@@ -105,6 +115,11 @@ export class ProviderBlockedError extends Error {
 export function estimateCost(spec: ModelSpec, req: Pick<GenerateRequest, "size" | "references" | "base" | "count">): number {
   const per = spec.pricing.perImage[req.size.resolution] ?? Math.max(...Object.values(spec.pricing.perImage).map(Number), 0);
   // Drivers send at most maxInputImages (see falBody), so the estimate counts no more than that.
-  const inputs = Math.min(spec.maxInputImages, req.references.length + (req.base ? 1 : 0));
-  return (per + (spec.pricing.perInputImage ?? 0) * inputs) * req.count;
+  const sent = [...(req.base ? [req.base] : []), ...req.references].slice(0, spec.maxInputImages);
+  const megapixels = (i: ImageInput) => Math.ceil(((i.width ?? 0) * (i.height ?? 0)) / 1_048_576);
+  const inputCost =
+    spec.pricing.perInputMegapixel && sent.every((i) => i.width && i.height)
+      ? sent.reduce((s, i) => s + megapixels(i) * spec.pricing.perInputMegapixel!, 0)
+      : (spec.pricing.perInputImage ?? 0) * sent.length;
+  return (per + inputCost) * req.count;
 }

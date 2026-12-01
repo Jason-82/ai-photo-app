@@ -56,8 +56,9 @@ export function CandidateReview({ data }: { data: NonNullable<Awaited<ReturnType
         </span>
       </div>
       <p className="text-xs text-muted">
-        Every picture this request made. Its face score is its best match against your selfie and your photos, from 0 to 100. To pick a pass
-        mark, find the best-scoring picture that doesn't look like you and set the mark just above it. Pictures are deleted after 24 hours.
+        Every picture this request made. Its face score is its best match against your selfie and up to 3 of your photos (the first ones you
+        picked), from 0 to 100. To pick a pass mark, find the best-scoring picture that doesn't look like you and set the mark just above
+        it. Pictures are deleted after 24 hours.
       </p>
       {byModel.size > 1 ? (
         <p className="text-sm">

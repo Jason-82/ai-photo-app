@@ -1,7 +1,7 @@
 import { getDb } from "@app/core/db/client";
 import { presets } from "@app/core/db/schema";
 import { env } from "@app/core/env";
-import { MAX_PHOTOS_PER_REQUEST } from "@app/core/pipeline/requests";
+import { MAX_PHOTOS_PER_REQUEST } from "@app/core/pipeline/limits";
 import { asc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { ButtonLink, Card, Container, PresetSwatch } from "@/components/ui";
