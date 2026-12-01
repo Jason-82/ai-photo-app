@@ -209,9 +209,9 @@ Without this, private test mode passes every picture, however little it looks li
 How it decides:
 
 - **The score.** Each picture is compared with your selfie and with up to three of the photos you picked, each cropped to your face. The best match counts, from 0 to 100. This follows the Face Check Spec from your other project. A photo only counts as a reference if it matches your selfie at least as closely as your pass mark.
-- **The pass mark.** Pictures under it are held back, and the app makes up to two rounds of 6 to find 4 that pass. The default is 99. Anyone can choose their own in Settings, from 90 to 99.9; it takes effect once the real face check is on. If too many requests come back with fewer than 4, add `MAX_BATCHES=3` for a third round.
+- **The pass mark.** Pictures under it are held back, and the app makes up to two rounds of 12 to find 4 that pass. Of the pictures that pass, the 4 shown are picked by face score and realism together. The default is 99. Anyone can choose their own in Settings, from 90 to 99.9; it takes effect once the real face check is on. If too many requests come back with fewer than 4, add `MAX_BATCHES=3` for a third round.
 - **Seeing the scores.** As an admin, you'll see "Face check · admins only" under each request. It shows every picture, kept or held back, with its score and the model that made it. To pick a pass mark, find the best-scoring picture that doesn't look like you and set the mark just above it.
-- **Cost.** About $0.001 per check: roughly 4 cents for each round of 6 pictures, next to about 38 cents for the images.
+- **Cost.** About $0.001 per check: roughly 8 cents for each round of 12 pictures, next to about 78 cents for the images with Nano Banana 2.1. To make fewer, set `CANDIDATES_PER_BATCH` (for example 6).
 - **Wrong or missing permissions** are caught before any picture is paid for: the first request on each server sends AWS a blank test image (never your photos) to try each action.
 - **Your photos at AWS.** AWS may keep images sent to Rekognition to improve its services unless your account opts out. Opting out takes a few minutes: AWS Organizations, Policies, "AI services opt-out policies".
 - **Still a stand-in:** the live selfie check (it needs more AWS setup). Your webcam selfie still counts as one of the references.
@@ -219,7 +219,7 @@ How it decides:
 #### Optional settings while you test
 
 - **Compare models side by side:** add `COMPARE_MODELS` with 2 or 3 model names, for example `nano-banana-2.1@fal,flux-2-pro@fal,flux-3-image@fal`.
-  - Your requests then split their 6 pictures between those models, 2 each, with matching poses.
+  - Your requests then split their 12 pictures between those models, 4 each, with matching poses, framing and expressions.
   - The admin face check panel shows every picture with its model and face score, plus each model's best score.
   - Only admins' requests are split.
   - Cost per picture, roughly: Nano Banana 2.1 6 to 12 cents; FLUX.2 [pro] 12 to 21 cents depending on how many of your photos it reads; FLUX 3 about 10 cents.

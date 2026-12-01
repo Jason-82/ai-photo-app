@@ -4,7 +4,7 @@ import path from "node:path";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { getFaceService } from "../checks";
-import { buildPrompt, defaultPose } from "../content/prompt-template";
+import { buildPrompt, defaultPose, pictureLines } from "../content/prompt-template";
 import { cutoutTracked } from "../cutout";
 import { getDb } from "../db/client";
 import {
@@ -231,7 +231,7 @@ async function runCell(runId: string, cell: Cell, resolution: "1K" | "2K" | "4K"
     tags: preset.tags,
     source: "preset" as const,
   };
-  const prompt = buildPrompt({
+  const base = buildPrompt({
     kind: "generate",
     mode: cell.mode,
     scene,
@@ -239,7 +239,14 @@ async function runCell(runId: string, cell: Cell, resolution: "1K" | "2K" | "4K"
     companions: cell.scene.companions,
     aspect: ASPECT,
     resolution,
+    // The Reimagine path below sends up to 3 photos.
+    photos: Math.min(3, photos.length),
   });
+  // Every model gets the same picture lines (the first of a mix), so they compare like for like.
+  const prompt =
+    cell.mode === "exact"
+      ? base
+      : [base, ...pictureLines({ companions: cell.scene.companions, scene, framing: "mix", expression: "mix" }, 0)].join("\n");
   const [row] = await db
     .insert(bakeoffImages)
     .values({ runId, volunteerId: cell.volunteerId, sceneId: cell.scene.id, model: cell.model, mode: cell.mode })

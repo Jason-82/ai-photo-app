@@ -66,8 +66,15 @@ test("signup, create, refine, download, takedown, admin removal and account dele
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByRole("button", { name: /Reimagine/ }).click();
   await page.getByRole("button", { name: "Beach casual" }).click();
+  // Photo options: a style (film grain comes on with it), framing and expression.
+  await page.getByRole("button", { name: "Black & white" }).click();
+  await expect(page.getByRole("switch", { name: "Film grain" })).toBeChecked();
+  await page.getByRole("button", { name: "Full body" }).click();
+  await page.getByRole("button", { name: "Big smile" }).click();
   await page.getByRole("button", { name: /^4:5$/ }).click();
   await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByText("Black & white · film grain")).toBeVisible();
+  await expect(page.getByText("Full body · Big smile")).toBeVisible();
   await expect(page.getByText("Uses 1 credit · you have 2")).toBeVisible();
   await page.locator("section").getByRole("button", { name: "Generate" }).click();
 

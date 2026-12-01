@@ -1,5 +1,15 @@
 "use client";
 
+import {
+  EXPRESSIONS,
+  type Expression,
+  FRAMINGS,
+  type Framing,
+  grainByDefault,
+  MAX_COMPANION_DESCRIPTION,
+  PHOTO_STYLES,
+  type PhotoStyle,
+} from "@app/core/content/photo-options";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -23,6 +33,8 @@ type Companions = {
   backgrounds: string;
   mood: string;
   placement: "beside" | "around" | "background";
+  /** Optional words for who the companions are. */
+  description: string;
 };
 type Draft = {
   selected: string[];
@@ -33,6 +45,10 @@ type Draft = {
   mode: "exact" | "reimagine";
   outfit: string;
   aspect: "4:5" | "9:16" | "1:1" | "3:2";
+  style: PhotoStyle;
+  framing: Framing;
+  expression: Expression;
+  grain: boolean;
 };
 
 const STEPS = ["Photos", "Scene", "Companions", "Options", "Generate"];
@@ -50,10 +66,22 @@ function defaultDraft(initialPreset: string | null): Draft {
     presetId: initialPreset,
     userText: "",
     companionsOn: false,
-    companions: { count: 2, ages: "20s to 30s", genders: "natural mix", backgrounds: "natural mix", mood: "smiling", placement: "beside" },
+    companions: {
+      count: 2,
+      ages: "20s to 30s",
+      genders: "natural mix",
+      backgrounds: "natural mix",
+      mood: "smiling",
+      placement: "beside",
+      description: "",
+    },
     mode: "exact",
     outfit: "keep",
     aspect: "4:5",
+    style: "auto",
+    framing: "mix",
+    expression: "mix",
+    grain: grainByDefault("auto"),
   };
 }
 
@@ -109,6 +137,8 @@ export function CreateWizard(props: {
   uploads: Upload[];
   /** How many photos one request can use (MAX_PHOTOS_PER_REQUEST). */
   maxPhotos: number;
+  /** Pictures made per request, and how many of the best are shown. */
+  versions: { made: number; shown: number };
   options: Options;
   compare?: ComparePlan | null;
 }) {
@@ -214,10 +244,11 @@ export function CreateWizard(props: {
     draft.mode === "reimagine" || exactAvailable,
     true,
   ][step];
-  const companions = useMemo(
-    () => (draft.companionsOn ? draft.companions : { ...draft.companions, count: 0 }),
-    [draft.companionsOn, draft.companions],
-  );
+  const companions = useMemo(() => {
+    const { description, ...rest } = draft.companions;
+    if (!draft.companionsOn) return { ...rest, count: 0 };
+    return { ...rest, description: description?.trim() || undefined };
+  }, [draft.companionsOn, draft.companions]);
 
   async function generate() {
     setSubmitting(true);
@@ -232,6 +263,10 @@ export function CreateWizard(props: {
           companions,
           outfit: draft.mode === "exact" ? "keep" : draft.outfit,
           aspect: draft.aspect,
+          style: draft.style,
+          framing: draft.framing,
+          expression: draft.expression,
+          grain: draft.grain,
         },
       });
       try {
@@ -485,6 +520,21 @@ export function CreateWizard(props: {
                     ))}
                   </div>
                 </div>
+                <div>
+                  <Label htmlFor="companion-text" hint="Optional">
+                    Describe them
+                  </Label>
+                  <Textarea
+                    id="companion-text"
+                    maxLength={MAX_COMPANION_DESCRIPTION}
+                    value={draft.companions.description ?? ""}
+                    onChange={(e) => update({ companions: { ...draft.companions, description: e.target.value } })}
+                    placeholder="e.g. a woman with curly red hair in a green sweater, and a tall man with a beard"
+                  />
+                  <p className="mt-1 text-xs text-muted">
+                    Left empty, we pick different-looking people for each picture. Don't name real people.
+                  </p>
+                </div>
                 <p className="text-xs text-muted">Adults only. Faces that resemble a real famous person are discarded automatically.</p>
               </div>
             ) : (
@@ -550,6 +600,62 @@ export function CreateWizard(props: {
             ) : null}
           </div>
           <div>
+            <Label>Photo style</Label>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(PHOTO_STYLES) as PhotoStyle[]).map((k) => (
+                <Chip key={k} active={draft.style === k} onClick={() => update({ style: k, grain: grainByDefault(k) })}>
+                  {PHOTO_STYLES[k].label}
+                </Chip>
+              ))}
+            </div>
+            <p className="mt-1.5 text-xs text-muted">{PHOTO_STYLES[draft.style].hint}</p>
+            <label className="mt-3 flex items-center justify-between gap-3 text-sm">
+              <span>
+                <span className="font-medium">Film grain</span>
+                <span className="block text-xs text-muted">A fine grain and softer tones, like a print from film.</span>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-checked={draft.grain}
+                aria-label="Film grain"
+                className="size-5 accent-[var(--accent)]"
+                checked={draft.grain}
+                onChange={(e) => update({ grain: e.target.checked })}
+              />
+            </label>
+          </div>
+          {draft.mode === "reimagine" ? (
+            <>
+              <div>
+                <Label>Framing</Label>
+                <div className="flex flex-wrap gap-2">
+                  {(Object.keys(FRAMINGS) as Framing[]).map((k) => (
+                    <Chip key={k} active={draft.framing === k} onClick={() => update({ framing: k })}>
+                      {FRAMINGS[k].label}
+                    </Chip>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-xs text-muted">{FRAMINGS[draft.framing].hint}</p>
+              </div>
+              <div>
+                <Label>Expression</Label>
+                <div className="flex flex-wrap gap-2">
+                  {(Object.keys(EXPRESSIONS) as Expression[]).map((k) => (
+                    <Chip key={k} active={draft.expression === k} onClick={() => update({ expression: k })}>
+                      {EXPRESSIONS[k].label}
+                    </Chip>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-xs text-muted">{EXPRESSIONS[draft.expression].hint}</p>
+              </div>
+            </>
+          ) : (
+            <p className="text-xs text-muted">
+              Keep me exact keeps your own pose and expression. Switch to Reimagine for framing and expression.
+            </p>
+          )}
+          <div>
             <Label>Shape</Label>
             <div className="grid grid-cols-4 gap-2">
               {ASPECTS.map((a) => (
@@ -582,17 +688,23 @@ export function CreateWizard(props: {
             <Row label="Photos">{draft.selected.length}</Row>
             <Row label="Scene">{[preset?.name, draft.userText.trim() && `"${draft.userText.trim()}"`].filter(Boolean).join(" + ")}</Row>
             <Row label="Companions">
-              {companions.count ? `${companions.count} · ${companions.ages} · ${companions.mood} · ${companions.placement}` : "None"}
+              {companions.count
+                ? `${companions.count} · ${companions.ages} · ${companions.mood} · ${companions.placement}${draft.companions.description?.trim() ? " · described" : ""}`
+                : "None"}
             </Row>
             <Row label="Mode">{draft.mode === "exact" ? "Keep me exact" : "Reimagine"}</Row>
             {draft.mode === "reimagine" ? (
               <Row label="Outfit">{props.options.outfits.find((o) => o.value === draft.outfit)?.label}</Row>
             ) : null}
+            <Row label="Style">{`${PHOTO_STYLES[draft.style].label}${draft.grain ? " · film grain" : ""}`}</Row>
+            {draft.mode === "reimagine" ? (
+              <Row label="Framing and expression">{`${FRAMINGS[draft.framing].label} · ${EXPRESSIONS[draft.expression].label}`}</Row>
+            ) : null}
             <Row label="Shape">{draft.aspect}</Row>
           </Card>
           <p className="text-sm text-muted">
-            We'll make 6 versions, check each for likeness, quality and safety, and show you the best 4. Uses {props.cost} credit · you have{" "}
-            {props.credits}.
+            We'll make {props.versions.made} versions, check each for likeness, realism and safety, and show you the best{" "}
+            {props.versions.shown}. Uses {props.cost} credit · you have {props.credits}.
           </p>
           {props.compare?.length ? <CompareNote plan={props.compare} /> : null}
           {error ? <Notice tone="danger">{error}</Notice> : null}

@@ -50,6 +50,13 @@
       "when": 1796082420712,
       "tag": "0006_picture_moment",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796088682848,
+      "tag": "0007_photo_options",
+      "breakpoints": true
     }
   ]
 }

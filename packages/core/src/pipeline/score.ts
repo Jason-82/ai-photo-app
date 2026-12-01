@@ -45,6 +45,19 @@ function area(f: { box: { width: number; height: number } }): number {
   return f.box.width * f.box.height;
 }
 
+/**
+ * How the pictures that pass are ordered (the best 4 are shown): face match and realism count equally.
+ * Face match is measured from the pass mark up, since every passing picture scores close to 100 (at a
+ * pass mark of 99, 99.95 counts 0.95 and 99.5 counts 0.5); realism is the judge's 0 to 10. Being the clear
+ * subject and minor flaws adjust it a little.
+ */
+export function rankScore(a: { likeness: number; passMark: number; realism?: number; prominent: boolean; minorIssues: number }): number {
+  const room = Math.max(0.1, 100 - a.passMark);
+  const likeNorm = Math.max(0, Math.min(1, (a.likeness - a.passMark) / room));
+  const realismNorm = Math.max(0, Math.min(1, (a.realism ?? 7) / 10));
+  return 0.45 * likeNorm + 0.45 * realismNorm + 0.1 * (a.prominent ? 1 : 0) - 0.03 * a.minorIssues;
+}
+
 /** Pure decision logic, separated so it can be unit-tested without services. */
 export function decide(args: {
   cmpFaces: FaceMatch[];
@@ -86,10 +99,14 @@ export function decide(args: {
   const userArea = like.userFace ? like.userFace.width * like.userFace.height : 0;
   const biggestOther = args.cmpFaces.slice(1).reduce((m, f) => Math.max(m, area(f)), 0);
   const prominent = userArea > 0 && userArea >= biggestOther * 0.9 && (judge?.subjectProminent ?? true);
-  const likeNorm = Math.max(0, Math.min(1, (like.likeness - 80) / 20));
-  const qualityNorm = (judge?.overall ?? 7) / 10;
   const minorIssues = (judge?.issues ?? []).filter((i) => !SEVERE_ISSUES.has(i)).length;
-  const rank = 0.5 * likeNorm + 0.35 * qualityNorm + 0.15 * (prominent ? 1 : 0) - 0.03 * minorIssues;
+  const rank = rankScore({
+    likeness: like.likeness,
+    passMark: s.likenessThreshold,
+    realism: judge?.realism,
+    prominent,
+    minorIssues,
+  });
 
   const unique = [...new Set(reasons)];
   return {

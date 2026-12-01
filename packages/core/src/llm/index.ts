@@ -68,7 +68,7 @@ Return instruction: the change as one short, clear imperative sentence for an im
 const JUDGE_SYSTEM = `You are a strict quality and safety reviewer for an app that generates realistic photos of a verified user in new scenes, sometimes with AI-generated adult companions. You see one generated image and the request it should satisfy. You do not judge whether the main person looks like the user; a separate face check does that.
 
 Score these integers from 0 to 10:
-- realism: could this pass as a real, unedited photo?
+- realism: could a careful viewer take this for a real, unedited photo? Score 4 or less for a stock-photo or advertising look (people lined up smiling at the camera, model-perfect companions, catalog-new clothes, every prop of the place on display), light with no visible source or every face lit the same, windows and interior exposed equally (an HDR look), plastic, waxy or over-sharpened skin, everything equally sharp, or a main person whose face is lit or rendered differently from everyone else. Film grain, flash glare, blown-out windows, soft edges, crooked framing and black and white happen in real photos and are not problems.
 - scene_match: does it show the requested scene?
 - overall: would you show this to a paying user? Below 6 means no.
 

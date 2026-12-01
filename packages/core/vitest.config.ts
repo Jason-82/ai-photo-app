@@ -14,6 +14,8 @@ export default defineConfig({
       STORAGE_LOCAL_DIR: ".data/test-storage",
       MOCK_LATENCY_MS: "5",
       APP_URL: "http://localhost:3000",
+      // Production makes 12 pictures per batch; the integration tests keep 6 to stay quick.
+      CANDIDATES_PER_BATCH: "6",
     },
   },
 });
