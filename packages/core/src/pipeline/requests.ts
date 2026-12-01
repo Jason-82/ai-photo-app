@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { EXPRESSION_KEYS, FRAMING_KEYS, grainByDefault, MAX_COMPANION_DESCRIPTION, PHOTO_STYLE_KEYS } from "../content/photo-options";
 import {
   COMPANION_AGES,
   COMPANION_BACKGROUNDS,
@@ -35,6 +36,8 @@ export const CompanionSchema = z.object({
   backgrounds: z.enum(COMPANION_BACKGROUNDS).default("natural mix"),
   mood: z.enum(COMPANION_MOODS).default("smiling"),
   placement: z.enum(["beside", "around", "background"]).default("beside"),
+  /** Optional words for who the companions are; empty means the app picks distinct people. */
+  description: z.string().trim().max(MAX_COMPANION_DESCRIPTION).optional(),
 });
 
 export const CreateRequestSchema = z
@@ -53,6 +56,11 @@ export const CreateRequestSchema = z
     }),
     outfit: z.enum(Object.keys(OUTFITS) as [keyof typeof OUTFITS, ...(keyof typeof OUTFITS)[]]).default("keep"),
     aspect: z.enum(ASPECTS as [string, ...string[]]).default("4:5"),
+    style: z.enum(PHOTO_STYLE_KEYS).default("auto"),
+    framing: z.enum(FRAMING_KEYS).default("mix"),
+    expression: z.enum(EXPRESSION_KEYS).default("mix"),
+    /** Defaults to the style's own (on for the film looks). */
+    grain: z.boolean().optional(),
   })
   .refine((v) => Boolean(v.presetId) || Boolean(v.userText?.trim()), { message: "Pick a scene or describe one." });
 
@@ -102,7 +110,7 @@ export async function createRequest(userId: string, raw: unknown, opts: { enqueu
   const input = CreateRequestSchema.parse(raw);
   const user = await getUser(userId);
   assertActive(user);
-  await assertTextAllowed(input.userText);
+  await assertTextAllowed(input.userText, input.companions.description);
   if (input.presetId) {
     const [p] = await getDb()
       .select()
@@ -129,9 +137,15 @@ export async function createRequest(userId: string, raw: unknown, opts: { enqueu
         scenePreset: input.presetId ?? null,
         userText: input.userText?.trim() || null,
         mode: input.mode,
-        companions: input.companions as CompanionSettings,
+        // An empty description means "pick the companions for me".
+        companions: { ...input.companions, description: input.companions.description || undefined } as CompanionSettings,
         outfit: input.mode === "exact" ? "keep" : input.outfit,
         aspect: input.aspect,
+        style: input.style,
+        // Keep me exact keeps the user's own pose and face, so its framing and expression aren't used.
+        framing: input.framing,
+        expression: input.expression,
+        grain: input.grain ?? grainByDefault(input.style),
         resolution,
         model: model.key,
         likenessThreshold: passMarkFor(user),
@@ -191,6 +205,11 @@ export async function createRefinement(userId: string, parentRequestId: string, 
         companions: parent.companions,
         outfit: parent.outfit,
         aspect: parent.aspect,
+        // The refined picture keeps its look: the same style (black and white stays so) and grain.
+        style: parent.style,
+        framing: parent.framing,
+        expression: parent.expression,
+        grain: parent.grain,
         resolution: parent.resolution,
         model: primaryModel().key,
         likenessThreshold: passMarkFor(user),

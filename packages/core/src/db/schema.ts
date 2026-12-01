@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { Expression, Framing, PhotoStyle } from "../content/photo-options";
 
 const tz = { withTimezone: true } as const;
 const createdAt = () => timestamp("created_at", tz).notNull().defaultNow();
@@ -236,6 +237,8 @@ export type CompanionSettings = {
   backgrounds: string;
   mood: string;
   placement: "beside" | "around" | "background";
+  /** The user's own words for the companions, checked by the content rules; replaces the generated cast. */
+  description?: string;
 };
 
 export type SceneSpec = {
@@ -270,6 +273,12 @@ export const requests = pgTable(
     mode: text("mode").$type<RequestMode>().notNull(),
     companions: jsonb("companions").$type<CompanionSettings>().notNull(),
     outfit: text("outfit").notNull().default("keep"),
+    /** Photo options from the create screen (content/photo-options.ts). Refinements inherit style and grain. */
+    style: text("style").$type<PhotoStyle>().notNull().default("auto"),
+    framing: text("framing").$type<Framing>().notNull().default("mix"),
+    expression: text("expression").$type<Expression>().notNull().default("mix"),
+    /** A film grain finish on every picture, applied before the checks. */
+    grain: boolean("grain").notNull().default(false),
     aspect: text("aspect").notNull(),
     resolution: text("resolution").notNull().default("2K"),
     model: text("model").notNull(),
@@ -329,7 +338,7 @@ export const candidates = pgTable(
     idx: integer("idx").notNull(),
     seed: integer("seed").notNull(),
     model: text("model").notNull(),
-    /** The candid moment added to this picture's prompt (Reimagine only), shown to admins next to its score. */
+    /** The lines added to this picture's prompt (framing, moment, cast, expression), shown to admins. */
     moment: text("moment"),
     status: text("status").$type<CandidateStatus>().notNull().default("generating"),
     imageKey: text("image_key"),

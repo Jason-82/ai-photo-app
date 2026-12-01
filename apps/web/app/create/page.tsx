@@ -45,6 +45,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
         presets={list.map(({ id, name, description, gradient, tags }) => ({ id, name, description, gradient, tags }))}
         uploads={uploads}
         maxPhotos={MAX_PHOTOS_PER_REQUEST}
+        versions={{ made: env().CANDIDATES_PER_BATCH, shown: env().RESULTS_PER_REQUEST }}
         compare={user.role === "admin" ? comparePlan(env().CANDIDATES_PER_BATCH) : null}
         options={{
           ages: [...COMPANION_AGES],

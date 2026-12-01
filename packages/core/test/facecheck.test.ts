@@ -9,20 +9,22 @@ import { setFaceServiceForTests } from "../src/checks";
 import { MockFaceService } from "../src/checks/mock";
 import { RekognitionAccessError, RekognitionFaceService } from "../src/checks/rekognition";
 import type { FaceService } from "../src/checks/types";
+import { grainByDefault, PHOTO_STYLE_KEYS, PHOTO_STYLES, type PhotoStyle } from "../src/content/photo-options";
 import { bestOfComparisons } from "../src/content/policy";
-import { buildPrompt, momentFor } from "../src/content/prompt-template";
+import { buildPrompt, castFor, expressionFor, framingFor, momentFor, pictureLines, resolveStyle } from "../src/content/prompt-template";
 import { balance } from "../src/credits/ledger";
 import { closeDb, getDb } from "../src/db/client";
-import { type CompanionSettings, requests, results, users } from "../src/db/schema";
+import { type CompanionSettings, candidates, requests, results, users } from "../src/db/schema";
 import { type Env, productionProblems, readEnv, rootPath } from "../src/env";
+import { finishPhoto } from "../src/images/finish";
 import { addVisibleMark, visibleMarkSvg } from "../src/images/mark";
 import { readLabel } from "../src/labeler/c2pa";
 import { comparePlan, getModel, modelLabel, modelSetupProblems, resetCatalogForTests } from "../src/models/catalog";
 import { downloadResult } from "../src/pipeline/deliver";
 import { assertFaceChecksAllowed, cropAroundFace, resetFaceCheckAccessForTests, verifiedPhotoReferences } from "../src/pipeline/likeness";
 import { createRequest } from "../src/pipeline/requests";
-import { generateRequestFor, pictureMoment, runRequest, sceneFromPreset } from "../src/pipeline/run";
-import { scoreCandidate } from "../src/pipeline/score";
+import { generateRequestFor, picturePromptLines, runRequest, sceneFromPreset } from "../src/pipeline/run";
+import { rankScore, scoreCandidate } from "../src/pipeline/score";
 import { clampPassMark, defaultPassMark, pipelineSettings } from "../src/pipeline/settings";
 import { processUpload, runCutout } from "../src/pipeline/uploads";
 import { stopBoss } from "../src/queue";
@@ -299,20 +301,93 @@ describe("face match pass mark", () => {
 });
 
 describe("prompts that keep the person's face", () => {
-  it("asks for a soft smile, the exact face, and a waist-up framing", () => {
+  const prompt = (args: Partial<Parameters<typeof buildPrompt>[0]> = {}) => {
     const companions: CompanionSettings = { ...alone, count: 2, ages: "20s to 30s", mood: "smiling" };
     const scene = { ...sceneFromPreset(TOKYO, { mode: "reimagine", companions }), tags: [] };
-    const prompt = buildPrompt({ kind: "generate", mode: "reimagine", scene, outfit: "keep", companions, aspect: "4:5", resolution: "2K" });
-    expect(prompt).toMatch(/Person: relaxed and natural, part of the group, with a soft, closed-mouth smile/);
-    // Naming the grin, even after "no", got one drawn.
-    expect(prompt).not.toMatch(/grin|tooth|teeth/i);
-    expect(prompt).not.toMatch(/Person:[^\n]*\b(smiling|standing)\b/);
-    expect(prompt).toMatch(/keep their exact face shape and proportions/);
-    expect(prompt).toMatch(/Don't make their face rounder, slimmer, younger, smoother or more symmetrical/);
-    expect(prompt).toMatch(/Framing: unless the scene says otherwise, a medium shot from about the waist up/);
+    return buildPrompt({
+      kind: "generate",
+      mode: "reimagine",
+      scene,
+      outfit: "keep",
+      companions,
+      aspect: "4:5",
+      resolution: "2K",
+      ...args,
+    });
+  };
+
+  it("keeps the exact face, numbers the photos as one person, and names a real kind of photo", () => {
+    const p = prompt({ photos: 3 });
+    expect(p).toMatch(/^A candid photo a friend took on a 35mm film camera: a busy Tokyo street at night with neon signs\./);
+    // FLUX made three copies of the user when it took each photo for a different person.
+    expect(p).toMatch(/Images 1 to 3 are 3 photos of the same real person, the main person, who appears only once in the new photo\./);
+    expect(prompt({ photos: 1 })).toMatch(/Image 1 is a photo of a real person, the main person, who appears only once/);
+    expect(p).toMatch(/keep their exact face shape and proportions/);
+    expect(p).toMatch(/Don't make their face rounder, slimmer, younger, smoother or more symmetrical/);
+    // How renders are captioned, not photos.
+    expect(p).not.toMatch(/photorealistic|\b2K\b/);
+    expect(p).toMatch(/Output: a real photograph, 4:5 aspect ratio$/);
+    // Expression and framing are per picture now: nothing fixed here, and no smile is forced.
+    expect(p).toMatch(/Person: relaxed and natural, part of the group, wearing/);
+    expect(p).not.toMatch(/smile|grin|Framing:/i);
   });
 
-  it("gives each picture its own candid moment, face toward the camera, without props a scene may lack", () => {
+  it("offers six photo styles; Auto is film by day and a flash snapshot at night or indoors", () => {
+    expect(resolveStyle("auto", [])).toBe("film");
+    expect(resolveStyle("auto", ["night"])).toBe("flash");
+    expect(resolveStyle("auto", ["indoor"])).toBe("flash");
+    expect(resolveStyle(undefined, ["beach"])).toBe("film");
+    const openings: Record<string, RegExp> = {
+      phone: /^An ordinary photo a friend took on a modern phone:/,
+      film: /^A candid photo a friend took on a 35mm film camera:/,
+      flash: /^A candid flash snapshot a friend took on a 35mm point-and-shoot film camera:/,
+      pro: /^A photo by a professional photographer on a full-frame camera with a 50mm lens:/,
+      bw: /^A black-and-white photo taken on 35mm film:/,
+    };
+    for (const [style, opening] of Object.entries(openings)) expect(prompt({ style: style as PhotoStyle })).toMatch(opening);
+    expect(prompt({ style: "flash" })).toMatch(/Camera: the camera's direct flash is the main light on the people/);
+    expect(Object.keys(PHOTO_STYLES)).toEqual(["auto", "phone", "film", "flash", "pro", "bw"]);
+    // Film grain comes on with the film looks; the user can still switch it.
+    expect(PHOTO_STYLE_KEYS.filter(grainByDefault)).toEqual(["auto", "film", "flash", "bw"]);
+  });
+
+  it("lets the user pick the expression, toothy grins and looking away included, or mixes them", () => {
+    const group: CompanionSettings = { ...alone, count: 2, mood: "smiling", placement: "beside" };
+    expect(expressionFor("big_smile", group, 0)).toMatch(/^a big, natural smile with teeth showing/);
+    expect(expressionFor("soft_smile", group, 0)).toMatch(/^a soft, closed-mouth smile/);
+    expect(expressionFor("no_smile", group, 0)).toMatch(/without a smile/);
+    expect(expressionFor("looking_away", group, 0)).toMatch(/^looking off into the distance, face turned partly away/);
+    const mixed = Array.from({ length: 12 }, (_, i) => expressionFor("mix", group, i));
+    expect(new Set(mixed).size).toBe(6);
+    // The face check needs the face, whatever the expression.
+    for (const e of mixed) expect(e).toMatch(/their face clearly visible and in focus$/);
+  });
+
+  it("frames close, waist up or full length, or mixes all three", () => {
+    expect(framingFor("close", 0)).toMatch(/^a close-up from about the chest up/);
+    expect(framingFor("waist", 0)).toMatch(/^a medium shot from about the waist up/);
+    expect(framingFor("full", 0)).toMatch(/^a full-length shot from head to toe/);
+    expect(new Set(Array.from({ length: 6 }, (_, i) => framingFor("mix", i)))).toEqual(
+      new Set([framingFor("close", 0), framingFor("waist", 0), framingFor("full", 0)]),
+    );
+  });
+
+  it("casts specific, different-looking companions, or uses the user's own description", () => {
+    const two: CompanionSettings = { ...alone, count: 2, ages: "20s to 30s", genders: "natural mix", mood: "smiling", placement: "beside" };
+    const cast = castFor(two, 0)!;
+    expect(cast).toMatch(/^Cast: a woman in her late 20s with .+; a man in his early 30s with .+$/);
+    expect(castFor(two, 1)).not.toBe(cast);
+    expect(castFor({ ...two, count: 5 }, 0)).toMatch(/; the others look clearly different again$/);
+    expect(castFor({ ...two, genders: "mostly men" }, 0)).toMatch(/^Cast: a man .+; a man /);
+    expect(castFor(alone, 0)).toBeNull();
+    const described = { ...two, description: "my sister with long red hair, and a tall friend with a beard." };
+    expect(castFor(described, 0)).toBeNull();
+    expect(prompt({ companions: described })).toMatch(
+      /Companions: 2 adults: my sister with long red hair, and a tall friend with a beard, smiling, natural candid poses/,
+    );
+  });
+
+  it("gives each picture its own candid moment, without props a scene may lack or a set gaze", () => {
     const group: CompanionSettings = { ...alone, count: 2, mood: "smiling", placement: "beside" };
     const moments = Array.from({ length: 6 }, (_, i) => momentFor(group, i));
     const solo = Array.from({ length: 6 }, (_, i) => momentFor(alone, i));
@@ -320,9 +395,8 @@ describe("prompts that keep the person's face", () => {
     expect(new Set(solo).size).toBe(6);
     expect(momentFor(group, 6)).toBe(moments[0]);
     for (const m of [...moments, ...solo]) {
-      expect(m).toMatch(/face toward the camera, clearly visible and in focus, with a soft, closed-mouth smile$/);
-      // Laughs, glances and turned heads cost likeness; streets, benches and walls aren't in every scene.
-      expect(m).not.toMatch(/laugh|smiling|grin|glanc|off camera|pointing|street|bench|wall|walking|mid-stride/);
+      // The Expression line sets face and gaze; streets, benches and walls aren't in every scene.
+      expect(m).not.toMatch(/camera|smil|grin|look|street|bench|wall|walking|mid-stride/);
       // Leaning needs something to lean on, and a scene without it gets a person leaning on air.
       expect(m).not.toMatch(/something nearby|\blean(s|ing)? (on|against)\b|\b(resting|sitting|perched|propped)\b/);
     }
@@ -339,25 +413,36 @@ describe("prompts that keep the person's face", () => {
       expect(momentFor({ ...alone, count: 2, mood, placement: "beside" }, 0)).toBeNull();
   });
 
-  it("adds the moment to new pictures only, not to Keep me exact, refinements or a scene Claude wrote", () => {
+  it("adds each picture's lines to new pictures only; a scene Claude wrote keeps the user's own words first", () => {
     const companions: CompanionSettings = { ...alone, count: 2, mood: "smiling", placement: "beside" };
-    const req = { kind: "generate", mode: "reimagine", aspect: "4:5", resolution: "2K", companions } as Parameters<
-      typeof generateRequestFor
-    >[0];
+    const req = {
+      kind: "generate",
+      mode: "reimagine",
+      aspect: "4:5",
+      resolution: "2K",
+      companions,
+      framing: "mix",
+      expression: "mix",
+    } as Parameters<typeof generateRequestFor>[0];
     const signal = new AbortController().signal;
     const scene = (source: "preset" | "mock" | "llm") => ({ ...sceneFromPreset(TOKYO, req), tags: [], source });
     const prompt = (r: typeof req, p: object) => generateRequestFor(r, { refs: [], prompt: "P", ...p } as never, 1, signal, 2).prompt;
-    expect(prompt(req, { scene: scene("preset") })).toBe(`P\n${momentFor(companions, 2)}`);
-    expect(prompt(req, { scene: scene("mock") })).toBe(`P\n${momentFor(companions, 2)}`);
-    expect(prompt(req, { scene: scene("llm") })).toBe("P");
+    const lines = (source: "preset" | "llm") => pictureLines({ companions, scene: { source }, framing: "mix", expression: "mix" }, 2);
+    expect(prompt(req, { scene: scene("preset") })).toBe(["P", ...lines("preset")].join("\n"));
+    expect(lines("preset").map((l) => l.split(":")[0])).toEqual(["Framing", "Moment", "Cast", "Expression"]);
+    expect(prompt(req, { scene: scene("mock") })).toBe(["P", ...lines("preset")].join("\n"));
+    // The user's words win: no moment, and framing and expression only "unless the scene says otherwise".
+    const llm = lines("llm");
+    expect(prompt(req, { scene: scene("llm") })).toBe(["P", ...llm].join("\n"));
+    expect(llm.find((l) => l.startsWith("Moment:"))).toBeUndefined();
+    expect(llm.find((l) => l.startsWith("Expression:"))).toMatch(/^Expression: unless the scene says otherwise, /);
     const exact = { cutout: Buffer.alloc(1), rect: {}, canvas: {}, base: Buffer.alloc(1), mask: Buffer.alloc(1) };
     expect(prompt({ ...req, mode: "exact" }, { scene: scene("preset"), exact })).toBe("P");
     expect(prompt({ ...req, kind: "refine" }, { scene: scene("preset"), refineBase: Buffer.alloc(1) })).toBe("P");
-    // The same rule decides the moment saved for the admin panel.
-    expect(pictureMoment(req, { scene: scene("preset") } as never, 2)).toBe(momentFor(companions, 2));
-    expect(pictureMoment(req, { scene: scene("llm") } as never, 2)).toBeNull();
-    expect(pictureMoment(req, { scene: scene("preset"), exact } as never, 2)).toBeNull();
-    expect(pictureMoment({ ...req, kind: "refine" }, { scene: scene("preset"), refineBase: Buffer.alloc(1) } as never, 2)).toBeNull();
+    // The same rule decides the lines saved for the admin panel.
+    expect(picturePromptLines(req, { scene: scene("preset") } as never, 2)).toEqual(lines("preset"));
+    expect(picturePromptLines(req, { scene: scene("preset"), exact } as never, 2)).toBeNull();
+    expect(picturePromptLines({ ...req, kind: "refine" }, { scene: scene("preset"), refineBase: Buffer.alloc(1) } as never, 2)).toBeNull();
   });
 });
 
@@ -376,10 +461,10 @@ describe("comparing models (COMPARE_MODELS)", () => {
       expect(first.map((c) => c.model)).toEqual(["mock", "mock-b", "mock", "mock-b", "mock", "mock-b"]);
       expect(first.find((c) => c.model === "mock-b")?.modelLabel).toBe("Second mock");
       // Each picture's moment is saved, and the two models share each one so they compare fairly.
-      const { companions } = await reload(admin.req.id);
-      const m = (i: number) => momentFor(companions, i);
+      const { companions, framing, expression } = await reload(admin.req.id);
+      const m = (i: number) => pictureLines({ companions, scene: { source: "preset" }, framing, expression }, i).join("\n");
       expect(first.map((c) => c.moment)).toEqual([m(0), m(0), m(1), m(1), m(2), m(2)]);
-      expect(m(0)).not.toBeNull();
+      expect(m(0)).toMatch(/^Framing: /);
 
       const other = await newRequest();
       await runRequest(other.req.id);
@@ -541,5 +626,84 @@ describe("production settings for face checks", () => {
   it("rejects a pass mark outside 0 to 100", () => {
     expect(text(asVercel({ ...privateTest, LIKENESS_THRESHOLD: "150" }))).toMatch(/LIKENESS_THRESHOLD is a face match pass mark/);
     expect(productionProblems(asVercel({ ...privateTest, LIKENESS_THRESHOLD: "99.5" }))).toEqual([]);
+  });
+});
+
+describe("photo options and the order pictures are shown in", () => {
+  it("ranks by face match and realism together", () => {
+    const base = { passMark: 99, prominent: true, minorIssues: 0 };
+    const closestButStock = rankScore({ ...base, likeness: 99.99, realism: 3 });
+    const realButFurther = rankScore({ ...base, likeness: 99.6, realism: 9 });
+    expect(realButFurther).toBeGreaterThan(closestButStock);
+    expect(rankScore({ ...base, likeness: 99.99, realism: 9 })).toBeGreaterThan(realButFurther);
+    // Face match counts from the pass mark up; below it, nothing.
+    expect(rankScore({ ...base, likeness: 98, realism: 9 })).toBeCloseTo(0.45 * 0.9 + 0.1);
+  });
+
+  it("finishes a picture with film grain or black and white, the same way each time", async () => {
+    const img = await sharp({ create: { width: 64, height: 48, channels: 3, background: { r: 200, g: 120, b: 60 } } })
+      .png()
+      .toBuffer();
+    expect(await finishPhoto(img, { grain: false, mono: false })).toBe(img);
+    const a = await finishPhoto(img, { grain: true, mono: false, seed: 3 });
+    expect(a.equals(await finishPhoto(img, { grain: true, mono: false, seed: 3 }))).toBe(true);
+    const { data } = await sharp(a).raw().toBuffer({ resolveWithObject: true });
+    const reds = Array.from({ length: data.length / 3 }, (_, i) => data[i * 3]!);
+    // Grain varies a flat color by a few levels, around film's slightly softer tone (200 becomes about 196).
+    expect(new Set(reds).size).toBeGreaterThan(3);
+    for (const r of reds) expect(Math.abs(r - 196)).toBeLessThanOrEqual(10);
+    const mono = await sharp(await finishPhoto(img, { grain: true, mono: true, seed: 3 }))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect(mono.info.channels).toBe(3);
+    for (let i = 0; i < mono.data.length; i += 3) {
+      expect(mono.data[i]).toBe(mono.data[i + 1]);
+      expect(mono.data[i]).toBe(mono.data[i + 2]);
+    }
+  });
+
+  it("stores the options with film grain on for the film looks, and checks the companions' description", async () => {
+    const u = await verifiedUser();
+    const { upload } = await processUpload(u.id, await portrait());
+    const base = { uploadIds: [upload.id], presetId: "tropical-beach", mode: "reimagine" as const };
+    const pro = await createRequest(u.id, { ...base, style: "pro", framing: "full", expression: "big_smile" }, { enqueue: false });
+    expect([pro.style, pro.framing, pro.expression, pro.grain]).toEqual(["pro", "full", "big_smile", false]);
+    const flash = await createRequest(u.id, { ...base, style: "flash" }, { enqueue: false });
+    expect([flash.framing, flash.expression, flash.grain]).toEqual(["mix", "mix", true]);
+    await expect(
+      createRequest(u.id, { ...base, companions: { count: 2, description: "Taylor Swift and a friend" } }, { enqueue: false }),
+    ).rejects.toThrow(/real or famous/);
+  });
+
+  it("makes black-and-white pictures for that style, film grain and the user's description included", async () => {
+    const u = await verifiedUser();
+    const { upload } = await processUpload(u.id, await portrait());
+    await runCutout(upload.id);
+    const req = await createRequest(
+      u.id,
+      {
+        uploadIds: [upload.id],
+        presetId: "tropical-beach",
+        mode: "reimagine",
+        style: "bw",
+        companions: { count: 1, description: "a friend with a red cap" },
+      },
+      { enqueue: false },
+    );
+    await runRequest(req.id);
+    const [shown] = await getDb().select().from(results).where(eq(results.requestId, req.id));
+    const { data } = await sharp(await getStorage().get(shown!.imageKey))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let spread = 0;
+    for (let i = 0; i < data.length; i += 3)
+      spread = Math.max(spread, Math.abs(data[i]! - data[i + 1]!), Math.abs(data[i]! - data[i + 2]!));
+    expect(spread).toBeLessThanOrEqual(3);
+    const row = await reload(req.id);
+    expect(row.grain).toBe(true);
+    expect(row.prompt).toMatch(/^A black-and-white photo taken on 35mm film:/);
+    expect(row.prompt).toMatch(/Companions: 1 adult: a friend with a red cap/);
+    const [first] = await getDb().select().from(candidates).where(eq(candidates.requestId, req.id)).limit(1);
+    expect(first!.moment).toMatch(/^Framing: .+\nMoment: .+\nExpression: .+$/);
   });
 });

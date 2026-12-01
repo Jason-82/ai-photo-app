@@ -252,6 +252,7 @@ export async function candidateReview(requestId: string) {
         model: candidates.model,
         moment: candidates.moment,
         likenessScore: candidates.likenessScore,
+        quality: candidates.quality,
         cloneMaxScore: candidates.cloneMaxScore,
         failReasons: candidates.failReasons,
         error: candidates.error,
@@ -275,8 +276,10 @@ export async function candidateReview(requestId: string) {
     request: { ...req, modelLabel: modelLabel(req.model) },
     passMark: req.likenessThreshold ?? defaultPassMark(),
     checkedBy: checkedBy.map((c) => c.provider),
-    candidates: rows.map(({ imageKey, imagesPurgedAt, ...c }) => ({
+    candidates: rows.map(({ imageKey, imagesPurgedAt, quality, ...c }) => ({
       ...c,
+      // The judge's realism score (0 to 10), which counts half of the order the best 4 are picked in.
+      realism: quality?.realism ?? null,
       modelLabel: modelLabel(c.model),
       delivered: shown.has(c.id),
       resultId: shown.get(c.id) ?? null,

@@ -182,7 +182,8 @@ const schema = z.object({
   BYTEPLUS_API_KEY: z.string().optional(),
   XAI_API_KEY: z.string().optional(),
   MODEL_CALL_TIMEOUT_MS: num(90_000),
-  MODEL_CONCURRENCY: num(8),
+  // At least CANDIDATES_PER_BATCH, so a batch's pictures are made at once (one slow wave, not two).
+  MODEL_CONCURRENCY: num(12),
 
   // Cutout
   CUTOUT_DRIVER: z.enum(["mock", "http", "fal"]).default("mock"),
@@ -190,7 +191,8 @@ const schema = z.object({
   CUTOUT_FAL_ENDPOINT: z.string().default("fal-ai/birefnet/v2"),
 
   // Pipeline thresholds (starting values; tune in the bake-off)
-  CANDIDATES_PER_BATCH: num(6),
+  // 12 pictures, the best 4 shown: more chances for one that looks like the user and like a real photo.
+  CANDIDATES_PER_BATCH: num(12),
   RESULTS_PER_REQUEST: num(4),
   MAX_BATCHES: num(2),
   UPLOAD_MATCH_THRESHOLD: num(95),

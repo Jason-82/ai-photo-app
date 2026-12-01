@@ -22,7 +22,7 @@ type View = {
 const TERMINAL = new Set(["complete", "partial", "failed", "refused"]);
 const STAGES: [string, string][] = [
   ["writing_prompt", "Writing your scene"],
-  ["generating", "Making 6 versions"],
+  ["generating", "Making {n} versions"],
   ["checking", "Making a few more (some didn't pass)"],
   ["finishing", "Adding AI labels"],
 ];
@@ -55,12 +55,15 @@ export function RequestClient({
   markDefault,
   credits,
   credentials,
+  versions,
   admin,
 }: {
   initial: View;
   markDefault: boolean;
   credits: number;
   credentials: boolean;
+  /** How many pictures a request or refinement makes (CANDIDATES_PER_BATCH). */
+  versions: number;
   admin?: AdminInfo;
 }) {
   const router = useRouter();
@@ -152,7 +155,7 @@ export function RequestClient({
         </div>
         <ol className="space-y-2.5">
           {STAGES.filter(([s]) => s !== "checking" || view.status === "checking").map(([s, stage], i) => {
-            const label = s === "finishing" && !credentials ? "Finishing up" : stage;
+            const label = s === "finishing" && !credentials ? "Finishing up" : stage.replace("{n}", String(versions));
             return (
               <li key={s} className={cx("flex items-center gap-2.5 text-[15px]", i > idx && "text-muted")}>
                 {i < idx ? (
@@ -280,7 +283,7 @@ export function RequestClient({
             {busy === "refine" ? "…" : "Refine"}
           </Button>
         </form>
-        <p className="text-xs text-muted">A refinement makes 6 new versions from this photo and uses 1 credit.</p>
+        <p className="text-xs text-muted">A refinement makes {versions} new versions from this photo and uses 1 credit.</p>
       </Card>
 
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}

@@ -33,6 +33,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         markDefault={user.visibleMarkDefault}
         credits={user.credits}
         credentials={env().CONTENT_CREDENTIALS === "on"}
+        versions={env().CANDIDATES_PER_BATCH}
         admin={admin}
       />
       {review ? <CandidateReview data={review} /> : null}

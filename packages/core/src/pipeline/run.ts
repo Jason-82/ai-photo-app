@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import sharp from "sharp";
-import { buildPrompt, defaultPose, harmonizePrompt, momentFor, type Outfit } from "../content/prompt-template";
+import { buildPrompt, defaultPose, harmonizePrompt, type Outfit, pictureLines, resolveStyle } from "../content/prompt-template";
 import { checkText } from "../content/rules";
 import { refundRequest } from "../credits/ledger";
 import { getDb } from "../db/client";
@@ -10,6 +10,7 @@ import { env } from "../env";
 import { UserError } from "../errors";
 import { recordEvent } from "../events";
 import { colorMatchCutout, composeOnCanvas, editMask, pasteBack, pasteBackFace, placeCutout, type Rect } from "../images/compose";
+import { finishPhoto } from "../images/finish";
 import { type Aspect, aspectSize, fitToAspect, forAnalysis, type Resolution } from "../images/process";
 import { readLabel } from "../labeler/c2pa";
 import { getLlm, refusalMessageFor } from "../llm";
@@ -146,6 +147,8 @@ async function prepareScene(
     companions: req.companions,
     aspect: req.aspect as Aspect,
     resolution: req.resolution as Resolution,
+    photos: req.uploadIds.length,
+    style: req.style,
   });
 
   if (req.kind === "refine") {
@@ -301,16 +304,22 @@ async function prepareInputs(
 }
 
 /**
- * The candid moment added to a picture's prompt, or null. Keep me exact and refinements keep the pose
- * they start from, and the scene writer (Claude) sets the pose from the user's own words.
+ * The lines added to one picture's prompt (framing, moment, cast, expression), or null: Keep me exact and
+ * refinements keep the person as they are.
  */
-export function pictureMoment(
-  req: Pick<RequestRow, "kind" | "companions">,
+export function picturePromptLines(
+  req: Pick<RequestRow, "kind" | "companions" | "framing" | "expression">,
   p: Pick<Prepared, "scene" | "exact" | "refineBase">,
   index: number,
-): string | null {
-  if ((req.kind === "refine" && p.refineBase) || p.exact || p.scene.source === "llm") return null;
-  return momentFor(req.companions, index);
+): string[] | null {
+  if ((req.kind === "refine" && p.refineBase) || p.exact) return null;
+  return pictureLines({ companions: req.companions, scene: p.scene, framing: req.framing, expression: req.expression }, index);
+}
+
+/** The finish the request asked for: black and white for that style, and film grain when switched on. */
+export function finishFor(req: Pick<RequestRow, "style" | "grain">, scene: Pick<SceneSpec, "tags">, seed: number) {
+  const mono = resolveStyle(req.style, scene.tags) === "bw";
+  return (img: Buffer) => finishPhoto(img, { mono, grain: req.grain, seed });
 }
 
 export function generateRequestFor(
@@ -356,9 +365,9 @@ export function generateRequestFor(
       hints,
     };
   }
-  // Each picture gets its own candid moment, unless the scene writer (Claude) set a pose from the user's words.
-  const moment = pictureMoment(req, p, index);
-  const prompt = moment ? `${p.prompt}\n${moment}` : p.prompt;
+  // Each picture gets its own framing, moment, companions and expression (see pictureLines).
+  const lines = picturePromptLines(req, p, index);
+  const prompt = lines ? [p.prompt, ...lines].join("\n") : p.prompt;
   return { mode: "reimagine", references: p.refs, prompt, size, count: 1, seed, signal, hints };
 }
 
@@ -387,6 +396,8 @@ async function produceCandidate(
       const cut = settings.harmonize === "local" ? await colorMatchCutout(p.exact.cutout, img, 0.3) : p.exact.cutout;
       img = await pasteBack(img, cut, p.exact.rect);
     }
+    // Black and white and film grain cover the whole picture, the user's own pixels included, before the checks.
+    img = await finishFor(req, p.scene, row.seed)(img);
     const imageKey = keys.candidate(req.userId, req.id, row.id);
     await storage.put(imageKey, img, "image/png");
     let rawKey: string | null = null;
@@ -465,7 +476,7 @@ async function runBatch(
         idx: i,
         seed: randomInt(1, 2_000_000_000),
         model: models[i % models.length]!.key,
-        moment: pictureMoment(req, p, momentIndex(i)),
+        moment: picturePromptLines(req, p, momentIndex(i))?.join("\n") ?? null,
         status: "generating" as const,
       })),
     )
@@ -507,6 +518,7 @@ async function harmonizeChosen(
     );
     let h = await fitToAspect(out.images[0]!.data, req.aspect as Aspect, req.resolution as Resolution);
     if (p.exact.faceInCutout) h = await pasteBackFace(h, p.exact.cutout, p.exact.rect, p.exact.faceInCutout);
+    h = await finishFor(req, p.scene, 1)(h);
     const recheck = await scoreCandidate(
       {
         image: h,
