@@ -25,6 +25,12 @@ import { passMarkFor } from "./settings";
 
 export const TERMINAL_STATUSES: RequestStatus[] = ["complete", "partial", "failed", "refused"];
 
+/**
+ * How many of their photos a user can pick for one request: more photos of the same face keep it closer.
+ * A model that takes fewer images uses the first ones (each driver trims the list to its limit).
+ */
+export const MAX_PHOTOS_PER_REQUEST = 6;
+
 export const CompanionSchema = z.object({
   count: z.number().int().min(0).max(MAX_COMPANIONS),
   ages: z.enum(COMPANION_AGES).default("20s to 30s"),
@@ -36,7 +42,7 @@ export const CompanionSchema = z.object({
 
 export const CreateRequestSchema = z
   .object({
-    uploadIds: z.array(z.string().uuid()).min(1).max(3),
+    uploadIds: z.array(z.string().uuid()).min(1).max(MAX_PHOTOS_PER_REQUEST),
     presetId: z.string().max(64).optional().nullable(),
     userText: z.string().trim().max(400).optional().nullable(),
     mode: z.enum(["exact", "reimagine"]),

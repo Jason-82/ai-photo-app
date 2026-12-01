@@ -10,6 +10,7 @@ import { getDb } from "@app/core/db/client";
 import { presets } from "@app/core/db/schema";
 import { env } from "@app/core/env";
 import { comparePlan } from "@app/core/models/catalog";
+import { MAX_PHOTOS_PER_REQUEST } from "@app/core/pipeline/requests";
 import { listUploads } from "@app/core/pipeline/uploads";
 import { getStorage } from "@app/core/storage";
 import { asc, eq } from "drizzle-orm";
@@ -43,6 +44,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
         initialPreset={(await searchParams).preset ?? null}
         presets={list.map(({ id, name, description, gradient, tags }) => ({ id, name, description, gradient, tags }))}
         uploads={uploads}
+        maxPhotos={MAX_PHOTOS_PER_REQUEST}
         compare={user.role === "admin" ? comparePlan(env().CANDIDATES_PER_BATCH) : null}
         options={{
           ages: [...COMPANION_AGES],

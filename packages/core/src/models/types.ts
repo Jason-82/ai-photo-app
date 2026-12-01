@@ -104,6 +104,7 @@ export class ProviderBlockedError extends Error {
 
 export function estimateCost(spec: ModelSpec, req: Pick<GenerateRequest, "size" | "references" | "base" | "count">): number {
   const per = spec.pricing.perImage[req.size.resolution] ?? Math.max(...Object.values(spec.pricing.perImage).map(Number), 0);
-  const inputs = req.references.length + (req.base ? 1 : 0);
+  // Drivers send at most maxInputImages (see falBody), so the estimate counts no more than that.
+  const inputs = Math.min(spec.maxInputImages, req.references.length + (req.base ? 1 : 0));
   return (per + (spec.pricing.perInputImage ?? 0) * inputs) * req.count;
 }

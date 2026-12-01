@@ -10,7 +10,7 @@ import { env } from "../env";
 import { UserError } from "../errors";
 import { recordEvent } from "../events";
 import { colorMatchCutout, composeOnCanvas, editMask, pasteBack, pasteBackFace, placeCutout, type Rect } from "../images/compose";
-import { type Aspect, aspectSize, fitToAspect, type Resolution } from "../images/process";
+import { type Aspect, aspectSize, fitToAspect, forAnalysis, type Resolution } from "../images/process";
 import { readLabel } from "../labeler/c2pa";
 import { getLlm, refusalMessageFor } from "../llm";
 import { generateImages, isBlockedError } from "../models/adapter";
@@ -224,6 +224,18 @@ async function readyCutoutUpload(req: RequestRow) {
   return done.cutoutStatus === "ready" ? done : undefined;
 }
 
+/** Up to this many photos go to the image model full size (2048 pixels on the long side). */
+const FULL_SIZE_MODEL_REFERENCES = 3;
+/** Beyond that, each goes at this size, so 6 photos make about as large a request as 3 full-size ones. */
+const SMALLER_REFERENCE_EDGE = 1536;
+
+export async function modelReferences(refs: ImageInput[]): Promise<ImageInput[]> {
+  if (refs.length <= FULL_SIZE_MODEL_REFERENCES) return refs;
+  return Promise.all(
+    refs.map(async (r) => ({ ...r, data: await forAnalysis(r.data, SMALLER_REFERENCE_EDGE, 90), mimeType: "image/jpeg" as const })),
+  );
+}
+
 async function prepareInputs(
   req: RequestRow,
   selfie: Buffer,
@@ -284,7 +296,8 @@ async function prepareInputs(
       .png()
       .toBuffer();
   }
-  return { refs, faceRefs, exact, refineBase };
+  // Face checks above used the full-size photos; the model gets smaller copies when there are many.
+  return { refs: await modelReferences(refs), faceRefs, exact, refineBase };
 }
 
 /**

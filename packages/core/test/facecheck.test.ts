@@ -303,11 +303,9 @@ describe("prompts that keep the person's face", () => {
     const companions: CompanionSettings = { ...alone, count: 2, ages: "20s to 30s", mood: "smiling" };
     const scene = { ...sceneFromPreset(TOKYO, { mode: "reimagine", companions }), tags: [] };
     const prompt = buildPrompt({ kind: "generate", mode: "reimagine", scene, outfit: "keep", companions, aspect: "4:5", resolution: "2K" });
-    expect(prompt).toMatch(
-      /Person: relaxed and natural, part of the group, with a soft, natural smile, the way they smile in the reference photos/,
-    );
+    expect(prompt).toMatch(/Person: relaxed and natural, part of the group, with a soft, closed-mouth smile/);
     // Naming the grin, even after "no", got one drawn.
-    expect(prompt).not.toMatch(/grin/);
+    expect(prompt).not.toMatch(/grin|tooth|teeth/i);
     expect(prompt).not.toMatch(/Person:[^\n]*\b(smiling|standing)\b/);
     expect(prompt).toMatch(/keep their exact face shape and proportions/);
     expect(prompt).toMatch(/Don't make their face rounder, slimmer, younger, smoother or more symmetrical/);
@@ -322,11 +320,11 @@ describe("prompts that keep the person's face", () => {
     expect(new Set(solo).size).toBe(6);
     expect(momentFor(group, 6)).toBe(moments[0]);
     for (const m of [...moments, ...solo]) {
-      expect(m).toMatch(/face toward the camera, clearly visible and in focus, with a soft, natural smile$/);
+      expect(m).toMatch(/face toward the camera, clearly visible and in focus, with a soft, closed-mouth smile$/);
       // Laughs, glances and turned heads cost likeness; streets, benches and walls aren't in every scene.
       expect(m).not.toMatch(/laugh|smiling|grin|glanc|off camera|pointing|street|bench|wall|walking|mid-stride/);
       // Leaning needs something to lean on, and a scene without it gets a person leaning on air.
-      expect(m).not.toMatch(/something nearby|leaning on/);
+      expect(m).not.toMatch(/something nearby|\blean(s|ing)? (on|against)\b|\b(resting|sitting|perched|propped)\b/);
     }
     expect(moments.some((m) => m?.includes("the companions"))).toBe(true);
   });

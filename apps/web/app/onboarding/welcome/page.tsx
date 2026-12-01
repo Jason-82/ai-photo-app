@@ -1,3 +1,4 @@
+import { MAX_PHOTOS_PER_REQUEST } from "@app/core/pipeline/requests";
 import { ButtonLink, Card, Container, PageTitle } from "@/components/ui";
 import { requireActiveUser } from "@/lib/session";
 
@@ -13,7 +14,7 @@ export default async function WelcomePage() {
         <p className="font-medium">Tips for great results</p>
         <ul className="space-y-2 text-muted">
           <li>• Use clear, well-lit photos where your face is easy to see. Sunglasses and hats make matching harder.</li>
-          <li>• One to three photos of you from different angles help the most.</li>
+          <li>• Up to {MAX_PHOTOS_PER_REQUEST} photos of you, from different angles, help the most.</li>
           <li>
             • <b className="text-fg">Keep me exact</b> keeps your photo pixel for pixel and builds the scene around you.{" "}
             <b className="text-fg">Reimagine</b> can change your pose and outfit, with more risk it looks less like you.

@@ -7,10 +7,12 @@ import { closeDb, getDb } from "../src/db/client";
 import { candidates, creditLedger, imageHashes, modelCalls, requests, results, uploads, users } from "../src/db/schema";
 import { UserError } from "../src/errors";
 import { readLabel } from "../src/labeler/c2pa";
+import { getModel } from "../src/models/catalog";
+import { estimateCost } from "../src/models/types";
 import { applyPaymentEvent } from "../src/payments";
 import { downloadResult } from "../src/pipeline/deliver";
-import { createRefinement, createRequest, getRequestView } from "../src/pipeline/requests";
-import { runRequest } from "../src/pipeline/run";
+import { createRefinement, createRequest, getRequestView, MAX_PHOTOS_PER_REQUEST } from "../src/pipeline/requests";
+import { modelReferences, runRequest } from "../src/pipeline/run";
 import { processUpload, runCutout } from "../src/pipeline/uploads";
 import { stopBoss } from "../src/queue";
 import { sweepTemporary } from "../src/retention/sweep";
@@ -131,6 +133,42 @@ describe("generation pipeline", () => {
     expect(["complete", "partial"]).toContain(row!.status);
     expect(row!.outfit).toBe("keep");
     expect(row!.prompt).toContain("must stay exactly as they are");
+  });
+
+  it("uses up to 6 of the user's photos per request", async () => {
+    const u = await verifiedUser();
+    const ups = [];
+    for (let i = 0; i <= MAX_PHOTOS_PER_REQUEST; i++) ups.push(await readyUpload(u.id));
+    const ids = ups.map((x) => x.id);
+    await expect(createRequest(u.id, { uploadIds: ids, presetId: "santorini-terrace", mode: "reimagine" })).rejects.toThrow();
+    const req = await createRequest(u.id, {
+      uploadIds: ids.slice(0, MAX_PHOTOS_PER_REQUEST),
+      presetId: "santorini-terrace",
+      mode: "reimagine",
+    });
+    await runRequest(req.id);
+    const [row] = await getDb().select().from(requests).where(eq(requests.id, req.id));
+    expect(["complete", "partial"]).toContain(row!.status);
+    const calls = await getDb()
+      .select()
+      .from(modelCalls)
+      .where(and(eq(modelCalls.requestId, req.id), eq(modelCalls.operation, "generate")));
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) expect(c.meta?.inputs).toBe(MAX_PHOTOS_PER_REQUEST);
+  });
+
+  it("sends the model smaller copies when there are more than 3 photos, and charges only for images a model takes", async () => {
+    const photo = await sharp({ create: { width: 2048, height: 1536, channels: 3, background: "#8a7" } })
+      .jpeg()
+      .toBuffer();
+    const ref = { data: photo, mimeType: "image/jpeg" as const, role: "identity" as const };
+    expect(await modelReferences([ref, ref, ref])).toEqual([ref, ref, ref]);
+    for (const r of await modelReferences(Array(6).fill(ref))) expect((await sharp(r.data).metadata()).width).toBe(1536);
+
+    const spec = { ...getModel("mock"), maxInputImages: 5, pricing: { perImage: { "2K": 0.1 }, perInputImage: 0.01 } };
+    const size = { aspect: "4:5" as const, resolution: "2K" as const };
+    // 6 photos plus the picture being refined, but this model takes 5 images.
+    expect(estimateCost(spec, { size, references: Array(6).fill(ref), base: ref, count: 1 })).toBeCloseTo(0.15);
   });
 
   it("refines a result and keeps the original references", async () => {

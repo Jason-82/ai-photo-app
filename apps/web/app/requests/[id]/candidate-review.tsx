@@ -51,7 +51,8 @@ export function CandidateReview({ data }: { data: NonNullable<Awaited<ReturnType
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold">Face check · admins only</h2>
         <span className="text-sm text-muted">
-          Pass mark {data.passMark} · {checkedByText(data.checkedBy)} · {modelsUsed > 1 ? `${modelsUsed} models` : data.request.modelLabel}
+          Pass mark {data.passMark} · {checkedByText(data.checkedBy)} ·{" "}
+          {modelsUsed > 1 ? `${modelsUsed} models` : (data.candidates[0]?.modelLabel ?? data.request.modelLabel)}
         </span>
       </div>
       <p className="text-xs text-muted">
